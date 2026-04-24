@@ -31,6 +31,7 @@ ${LWCMP}   ${True}
 # Does not affect the PQ signature algorithms.
 # Only MAC and traditional signatures.
 ${ENFORCE_RFC9481}   ${True}
+${CMP_PROFILE}   cmp
 
 ${PRESHARED_SECRET}    SiemensIT
 ${SENDER}              CloudCA-Integration-Test-User

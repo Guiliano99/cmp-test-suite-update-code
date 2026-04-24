@@ -57,6 +57,8 @@ Set Up Test Suite
     ...                If this behaviour is not wanted, the `ISSUED_KEY` and `ISSUED_CERT` can be set in the
     ...                configuration file, and will then be loaded from there.
     [Tags]    setup
+    ${CMP_PROFILE}=    Get Variable Value    ${CMP_PROFILE}    cmp
+    Set CMP Profile    ${CMP_PROFILE}
     IF  '${ISSUED_KEY}' == '${None}'
         Initialize PQ Cert And Key Variables
         ${issued_key}=    Generate Default Key
