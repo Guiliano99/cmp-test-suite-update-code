@@ -19,6 +19,10 @@ uv sync --extra cbom --extra pq
 Generate and strictly validate `mock_ca_cbom.cdx.json`:
 
 ```bash
+make generate-cbom
+# or active-only / custom output:
+make generate-cbom CBOM_MODE=active CBOM_OUTPUT=mock_ca_active_cbom.cdx.json
+# alias:
 make cbom-mock-ca
 # or directly:
 PYTHONPATH=./resources python3 scripts/generate_mock_ca_cbom.py --mode full --validate -o mock_ca_cbom.cdx.json
