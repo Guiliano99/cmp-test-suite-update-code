@@ -19,6 +19,7 @@ help:
 	@echo  '  verifyformat   -  Check formatting only '
 	@echo  '  show-outdated - Show outdated packages (depth 1)'
 	@echo  '  start-mock-ca   -  Start the mock CA server, so that it can listens to requests '
+	@echo  '  cbom-mock-ca    -  Generate and validate MockCA CycloneDX 1.7 CBOM JSON '
 	@echo  '  test-mock-ca   -  Run the test against the mock CA server '
 	@echo  '  test-mock-ca-verbose   -  Run all tests against the mock CA server '
 	@echo  ''
@@ -121,6 +122,9 @@ test-pq-hybrid-verbose:
 
 start-mock-ca:
 	python ./mock_ca/ca_handler.py
+
+cbom-mock-ca:
+	PYTHONPATH=./resources python3 scripts/generate_mock_ca_cbom.py --mode full --validate -o mock_ca_cbom.cdx.json
 
 test-mock-ca:
     # exclude resource-intensive for faster execution.

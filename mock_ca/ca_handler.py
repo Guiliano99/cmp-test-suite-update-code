@@ -6,6 +6,7 @@
 
 import argparse
 import base64
+import json
 import logging
 import os
 import sys
@@ -23,6 +24,7 @@ from cryptography import x509
 from flask import Flask, Response, request
 from pyasn1_alt_modules import rfc5280, rfc9480, rfc9481
 
+from mock_ca.cbom.runtime_tracker import RuntimeCryptoTracker
 from mock_ca.cert_conf_handler import CertConfHandler
 from mock_ca.cert_req_handler import CertReqHandler
 from mock_ca.challenge_handler import ChallengeHandler
@@ -315,6 +317,7 @@ class CAHandler:
         self.sender = "CN=Mock CA"
         self.ca_alt_key = ca_alt_key
         self.state = mock_ca_state or MockCAState()
+        self.cbom_tracker = RuntimeCryptoTracker()
         self.pre_shared_secret = pre_shared_secret
         self.cert_chain = [self.ca_cert, self.comp_cert]
 
@@ -598,6 +601,15 @@ class CAHandler:
             cert=self.protection_handler.protection_cert,
         )
 
+    def _record_pkimessage_alg(self, pki_message: PKIMessageTMP, context: str) -> None:
+        """Record a PKIMessage protection algorithm OID for CBOM runtime tracking."""
+        try:
+            prot_alg = pki_message["header"]["protectionAlg"]
+            if prot_alg.isValue and prot_alg["algorithm"].isValue:
+                self.cbom_tracker.record_algorithm_oid(str(prot_alg["algorithm"]), context=context)
+        except Exception:  # pylint: disable=broad-except
+            pass
+
     def sign_response(
         self,
         response: PKIMessageTMP,
@@ -612,7 +624,9 @@ class CAHandler:
         :return: The signed PKI message.
         """
         if request_msg["body"].getName() == "nested":
-            return self._sign_nested_response(response, request_msg)
+            signed = self._sign_nested_response(response, request_msg)
+            self._record_pkimessage_alg(signed, context="response-protection")
+            return signed
 
         if not request_msg["header"]["protectionAlg"].isValue:
             protected = protect_hybrid_pkimessage(
@@ -621,14 +635,17 @@ class CAHandler:
                 protection="signature",
                 cert=self.protection_handler.protection_cert,
             )
+            self._record_pkimessage_alg(protected, context="response-protection")
             return protected
 
-        return self.protection_handler.protect_pkimessage(
+        signed = self.protection_handler.protect_pkimessage(
             response=response,
             request=request_msg,
             secondary_cert=secondary_cert,
             add_certs=self.cert_chain,
         )
+        self._record_pkimessage_alg(signed, context="response-protection")
+        return signed
 
     def _check_is_not_confirmed(self, pki_message: PKIMessageTMP) -> None:
         """Check if the certificate is not confirmed, but used for a certificate request."""
@@ -675,6 +692,7 @@ class CAHandler:
         :return: The PKI message containing the response.
         """
         logging.debug("Processing request with body: %s", pki_message["body"].getName())
+        self._record_pkimessage_alg(pki_message, context="request-protection")
 
         try:
             if pki_message["header"]["pvno"] not in (1,2,3):
@@ -1333,6 +1351,13 @@ class CAHandler:
 
 app = Flask(__name__)
 state = MockCAState()
+handler: Any = None
+
+
+def _record_endpoint_usage(path: str) -> None:
+    """Record an invoked HTTP endpoint on the active CAHandler CBOM tracker."""
+    if handler is not None and getattr(handler, "cbom_tracker", None) is not None:
+        handler.cbom_tracker.record_endpoint(path)
 
 
 def _build_response(
@@ -1367,9 +1392,37 @@ def _build_response(
     return Response(response_data, content_type=content_type, status=status)
 
 
+@app.route("/cbom", methods=["GET"])
+def handle_cbom_request() -> Response:
+    """Return a live CycloneDX 1.7 CBOM for the running MockCA instance."""
+    mode = request.args.get("mode", "full")
+    if mode not in {"active", "full"}:
+        payload = json.dumps({"error": f"Invalid mode '{mode}'. Expected 'active' or 'full'."})
+        return Response(payload, status=400, content_type="application/json")
+
+    validate = request.args.get("validate", "false").lower() == "true"
+
+    try:
+        from mock_ca.cbom.builder import CBOMBuildOptions, build_mock_ca_cbom
+    except ImportError:
+        payload = json.dumps(
+            {"error": "CBOM support requires cyclonedx-python-lib. Install with: uv sync --extra cbom"}
+        )
+        return Response(payload, status=501, content_type="application/json")
+
+    tracker = getattr(handler, "cbom_tracker", None) if handler is not None else None
+    cbom_json = build_mock_ca_cbom(
+        handler=handler,
+        tracker=tracker,
+        options=CBOMBuildOptions(mode=mode, validate=validate),  # type: ignore[arg-type]
+    )
+    return Response(cbom_json, status=200, content_type="application/vnd.cyclonedx+json")
+
+
 @app.route("/ocsp", methods=["POST"])
 def handle_ocsp_request():
     """Handle the OCSP request."""
+    _record_endpoint_usage(request.path)
     data = handler.process_ocsp_request(request.get_data())
     return Response(data, content_type="application/ocsp-response")
 
@@ -1377,6 +1430,7 @@ def handle_ocsp_request():
 @app.route("/crl", methods=["GET"])
 def handle_crl_request():
     """Handle the CRL request."""
+    _record_endpoint_usage(request.path)
     data = handler.get_current_crl()
     return Response(data, content_type="application/pkix-crl")
 
@@ -1417,6 +1471,7 @@ def handle_issuing() -> Response:
 
     :return: The DER-encoded response.
     """
+    _record_endpoint_usage(request.path)
     try:
         data = request.get_data()
         pki_message = parse_pkimessage(data)
@@ -1440,6 +1495,7 @@ def handle_chameleon():
 
     :return: The DER-encoded response.
     """
+    _record_endpoint_usage(request.path)
     data = request.get_data()
     pki_message = parse_pkimessage(data)
     pki_message = handler.process_chameleon(
@@ -1454,6 +1510,7 @@ def handle_multi_auth():
 
     :return: The DER-encoded response.
     """
+    _record_endpoint_usage(request.path)
     data = request.get_data()
 
     pki_message = parse_pkimessage(data)
@@ -1469,6 +1526,7 @@ def handle_cert_discovery():
 
     :return: The DER-encoded response.
     """
+    _record_endpoint_usage(request.path)
     data = request.get_data()
     pki_message = parse_pkimessage(data)
     pki_message = handler.process_cert_discovery(pki_message)
@@ -1481,6 +1539,7 @@ def handle_related_cert():
 
     :return: The DER-encoded response.
     """
+    _record_endpoint_usage(request.path)
     data = request.get_data()
     pki_message = parse_pkimessage(data)
     pki_message = handler.process_related_cert(pki_message)
@@ -1493,6 +1552,7 @@ def handle_catalyst_sig():
 
     :return: The DER-encoded response.
     """
+    _record_endpoint_usage(request.path)
     data = request.get_data()
     pki_message = parse_pkimessage(data)
     pki_message = handler.process_catalyst_sig(pki_message)
@@ -1505,6 +1565,7 @@ def handle_catalyst_issuing():
 
     :return: The DER-encoded response.
     """
+    _record_endpoint_usage(request.path)
     data = request.get_data()
     pki_message = parse_pkimessage(data)
     pki_message = handler.process_catalyst_issuing(pki_message)
@@ -1531,6 +1592,7 @@ def handle_issuing_by_name(body_name: str) -> Response:
     :param body_name: The name of the body.
     :return: The Flask `Response`, which contains the CA response.
     """
+    _record_endpoint_usage(request.path)
     data = request.get_data()
     pki_message, ca_be_parsed = _check_pkimessage_can_be_parsed(data)
     if not ca_be_parsed:

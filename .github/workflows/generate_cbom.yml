@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: Copyright 2026 Siemens AG
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: Generate MockCA CBOM
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - mock_ca/**
+      - pq_logic/**
+      - resources/oidutils.py
+      - data/mock_ca/**
+      - pyproject.toml
+      - scripts/generate_mock_ca_cbom.py
+      - .github/workflows/generate_cbom.yml
+  pull_request:
+    paths:
+      - mock_ca/**
+      - pq_logic/**
+      - resources/oidutils.py
+      - data/mock_ca/**
+      - pyproject.toml
+      - scripts/generate_mock_ca_cbom.py
+      - .github/workflows/generate_cbom.yml
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare_env:
+    runs-on: ubuntu-24.04
+    outputs:
+      image_url: ${{ steps.setenv.outputs.image_url }}
+    steps:
+      - name: Set lowercase image name
+        id: setenv
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          OWNER_LC=$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "image_url=ghcr.io/${OWNER_LC}/cmp-test-dev:latest" >> "$GITHUB_OUTPUT"
+
+  generate_cbom:
+    needs: prepare_env
+    name: Generate and Validate CycloneDX 1.7 CBOM
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ needs.prepare_env.outputs.image_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Generate Python dependency SBOM (if locked project exists in image)
+        run: |
+          if [ -f /app/uv.lock ]; then
+            uv --project /app export --format cyclonedx1.5 --locked -o "$GITHUB_WORKSPACE/sbom.cdx.json"
+          fi
+
+      - name: Generate and validate MockCA CycloneDX 1.7 CBOM
+        run: |
+          MERGE_ARGS=""
+          if [ -f "$GITHUB_WORKSPACE/sbom.cdx.json" ]; then
+            MERGE_ARGS="--merge-bom $GITHUB_WORKSPACE/sbom.cdx.json"
+          fi
+          PYTHONPATH=./resources python3 scripts/generate_mock_ca_cbom.py \
+            --mode full \
+            $MERGE_ARGS \
+            --validate \
+            -o "$GITHUB_WORKSPACE/mock_ca_cbom.cdx.json"
+
+      - name: Upload CBOM artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: mock-ca-cbom-cdx
+          path: ${{ github.workspace }}/mock_ca_cbom.cdx.json
+          retention-days: 30
