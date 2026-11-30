@@ -662,6 +662,8 @@ CA MAY React To Cert Request With Invalid Is_ca In BasicConstraints False But Ke
         IF    '${status["status"]}' != 'rejection'
             Check For GrantedWithMods    ${ca_response}    ${ir}    strict_subject_validation=False
             IF    ${STRICT}    Fail    Expected to reject this request.
+        ELSE
+            PKIStatusInfo Failinfo Bit Must Be    ${ca_response}    badCertTemplate
         END
     END
 
