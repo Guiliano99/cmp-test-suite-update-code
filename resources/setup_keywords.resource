@@ -81,9 +81,12 @@ Set Up Related Certificates Suite
     ...                (e.g., a traditional certificate and a PQ certificate issued together).
     ...
     ...                The CA_CMP_URL suite variable is updated to the related certificate-specific endpoint.
+    ...                The related certificate endpoint is a single endpoint, so `APPEND_PKIBODY_URL_SUFFIX`
+    ...                is disabled for the suite to avoid sending requests to e.g. `related-cert/p10cr`.
     Set Up Test Suite
     ${url}=   Add URL Suffix   ${CA_BASE_URL}    ${RELATED_CERT_SUFFIX}
     VAR   ${CA_CMP_URL}=    ${url}   scope=SUITE
+    VAR   ${APPEND_PKIBODY_URL_SUFFIX}=    ${False}   scope=SUITE
 
 ##############################################
 ## Issue New Certificates for Testing Keywords
