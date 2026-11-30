@@ -71,6 +71,19 @@ You can run specific tests on specific environments by adjusting command line op
 - `--variable environment:cloudpki` - use the settings given in the `config/cloudpki.resource` file (replace as needed)
 - `--include crypto` - run only the tests that have the `crypto` tag
 
+### CMP profiles
+
+Set `${CMP_PROFILE}` in the environment configuration or pass, for example,
+`--variable CMP_PROFILE:lwcmp` to Robot. Suite setup selects the profile and exposes
+its values to Robot as `${PROFILE}`, for example `${PROFILE.nonce_size}`.
+Python code reads the same selection using `get_active_profile()` from
+`resources.profile_config`. Add a profile by defining a `CMPProfile` and registering
+it in `resources/profile_config.py`.
+
+The active Python profile is process-wide. Use one profile at a time in each process,
+and select it during suite setup rather than changing it later: `${PROFILE}` is a
+suite variable and would not automatically follow a later selection.
+
 ### Other useful commands
 - `make test` - run all the tests, store the results in `out/`, use the `config/local.resource` settings.
 - `make testlog` - run all the tests, store the results in subdirectories like `out/2024-01-20_17-45_January-1`, so that
