@@ -48,7 +48,6 @@ from resources.exceptions import (
     BodyRelevantError,
     CMPTestSuiteError,
 )
-from resources.profile_config import get_active_profile
 from resources.oid_mapping import (
     get_hash_from_oid,
 )
@@ -61,6 +60,7 @@ from resources.oidutils import (
     RSASSA_PSS_OID_2_NAME,
     id_KemBasedMac,
 )
+from resources.profile_config import get_active_profile
 from resources.suiteenums import ProtectedType
 from resources.typingutils import Strint
 

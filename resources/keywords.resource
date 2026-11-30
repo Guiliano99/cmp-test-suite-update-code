@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: Copyright 2024 Siemens AG   # robocop: off=COM04
 #
 # SPDX-License-Identifier: Apache-2.0
+
+
 *** Settings ***
 Documentation       Keywords are often used for testing.
 
-Resource            ../config/${environment}.robot
-# Resource    ../config/local.robot
+Resource            ../config/${ENVIRONMENT}.resource
+# Resource    ../config/local.resource
 Library             Collections
 Library             DateTime
 Library             OperatingSystem
@@ -26,9 +28,10 @@ Library             ../resources/general_msg_utils.py
 Library             ../pq_logic/hybrid_issuing.py
 Library             ../pq_logic/pq_verify_logic.py
 
+
 *** Variables ***
-${environment}          cloudpki
-# ${environment}    local
+${ENVIRONMENT}          cloudpki
+# ${ENVIRONMENT}    local
 
 # This variable is a collector of nonces that the server sent back to us throughout all the tests. In the end we use
 # it to check that the server is not sending the same nonce twice, and that the nonces are cryptographically secure.
@@ -39,6 +42,7 @@ ${TEST_INDEX}            ${0}
 &{CERT_CONF_DEF_VALS}   sender=${SENDER}    recipient=${RECIPIENT}
 ...        private_key=${ISSUED_KEY}    cert=${ISSUED_CERT}
 ...        password=${PRESHARED_SECRET}    protection=signature
+
 
 *** Keywords ***
 Set Up Test Suite
@@ -60,8 +64,8 @@ Set Up Test Suite
         Set Bootstrap Global Variables    ${issued_key}    ${issued_cert}    ${ALLOW_UNPROTECTED}
     END
     ${cert}    ${key}=    May Load Cert And Key    ${OTHER_TRUSTED_PKI_CERT}    ${OTHER_TRUSTED_PKI_KEY}
-    VAR    ${OTHER_TRUSTED_PKI_CERT}    ${cert}    scope=Global    # robocop: off=VAR04
-    VAR    ${OTHER_TRUSTED_PKI_KEY}    ${key}    scope=Global    # robocop: off=VAR04
+    VAR    ${OTHER_TRUSTED_PKI_CERT}=    ${cert}    scope=Global
+    VAR    ${OTHER_TRUSTED_PKI_KEY}=    ${key}    scope=Global
     TRY
         Set Up CRR Test Cases
     EXCEPT
@@ -124,9 +128,9 @@ Process Bootstrap Response
         Write Cmp Certificate To Pem    ${root_cert}    data/trustanchors/issued_cert_root.pem
     EXCEPT
         IF    ${allow_unprotected}
-            VAR    ${issued_cert}    ${None}
+            VAR    ${issued_cert}=    ${None}
         ELSE IF    '${fallback_cert}' != '${None}'
-            VAR    ${issued_cert}    ${fallback_cert}
+            VAR    ${issued_cert}=    ${fallback_cert}
         ELSE
             Fatal Error    Initial certificate issuance failed and no fallback certificate is available.
         END
@@ -138,22 +142,21 @@ Set Bootstrap Global Variables
     ...                When `allow_unprotected` is active, protection is set to `unprotected` in both dictionaries.
     [Tags]    setup
     [Arguments]    ${issued_key}    ${issued_cert}    ${allow_unprotected}
-    VAR    ${ISSUED_KEY}    ${issued_key}    scope=Global    # robocop: off=VAR04
-    VAR    ${ISSUED_CERT}    ${issued_cert}    scope=Global    # robocop: off=VAR04
+    VAR    ${ISSUED_KEY}=    ${issued_key}    scope=Global
+    VAR    ${ISSUED_CERT}=    ${issued_cert}    scope=Global
     IF    ${allow_unprotected}
-        VAR    &{CERT_CONF_DEF_VALS}    sender=${SENDER}    recipient=${RECIPIENT}
-        ...    private_key=${issued_key}    cert=${issued_cert}    password=${PRESHARED_SECRET}
-        ...    protection=unprotected    scope=Global    # robocop: off=VAR04
-        VAR    &{DEFAULT_PROTECTION_VALS}    protection=unprotected
-        ...    scope=Global    # robocop: off=VAR04
+        VAR    &{CERT_CONF_DEF_VALS}=    sender=${SENDER}    recipient=${RECIPIENT}
+        ...    private_key=${ISSUED_KEY}    cert=${ISSUED_CERT}    password=${PRESHARED_SECRET}
+        ...    protection=unprotected    scope=Global
+        VAR    &{DEFAULT_PROTECTION_VALS}=    protection=unprotected
+        ...    scope=Global
     ELSE
-        VAR    &{CERT_CONF_DEF_VALS}    sender=${SENDER}    recipient=${RECIPIENT}
-        ...    private_key=${issued_key}    cert=${issued_cert}    password=${PRESHARED_SECRET}
-        ...    protection=signature    scope=Global    # robocop: off=VAR04
-        VAR    &{DEFAULT_PROTECTION_VALS}    protection=signature    private_key=${issued_key}
-        ...    cert=${issued_cert}    password=${PRESHARED_SECRET}    scope=Global    # robocop: off=VAR04
+        VAR    &{CERT_CONF_DEF_VALS}=    sender=${SENDER}    recipient=${RECIPIENT}
+        ...    private_key=${ISSUED_KEY}    cert=${ISSUED_CERT}    password=${PRESHARED_SECRET}
+        ...    protection=signature    scope=Global
+        VAR    &{DEFAULT_PROTECTION_VALS}=    protection=signature    private_key=${ISSUED_KEY}
+        ...    cert=${ISSUED_CERT}    password=${PRESHARED_SECRET}    scope=Global
     END
-
 
 Initialize PQ Cert And Key Variables
     [Documentation]    Initialize the variables for the PQ certificate and key, to store freshly issued
@@ -161,13 +164,13 @@ Initialize PQ Cert And Key Variables
     ...                Additionally used, to verify if the PKIProtection is working as expected.
     [Tags]    setup  keys   setup-global-dict
     # Initialize the newly issued certificates and keys.
-    VAR   &{PQ_SIG_CERTS}  scope=Global
-    VAR   &{PQ_SIG_KEYS}   scope=Global
-    VAR   &{PQ_STATEFUL_SIG_KEYS}     scope=Global
+    VAR   &{PQ_SIG_CERTS}=    &{EMPTY}  scope=Global
+    VAR   &{PQ_SIG_KEYS}=    &{EMPTY}   scope=Global
+    VAR   &{PQ_STATEFUL_SIG_KEYS}=    &{EMPTY}     scope=Global
     # Used for the verbose STFL signature keys.
-    VAR   &{PQ_STATEFUL_SIG_KEYS_VERBOSE}     scope=Global
-    VAR   &{PQ_STATEFUL_SIG_CERTS_VERBOSE}   scope=Global
-    VAR   &{PQ_STATEFUL_SIG_CERT_CONF_CERTS}    scope=Global
+    VAR   &{PQ_STATEFUL_SIG_KEYS_VERBOSE}=    &{EMPTY}     scope=Global
+    VAR   &{PQ_STATEFUL_SIG_CERTS_VERBOSE}=    &{EMPTY}   scope=Global
+    VAR   &{PQ_STATEFUL_SIG_CERT_CONF_CERTS}=    &{EMPTY}    scope=Global
     Load PQ Stateful Sig Keys
     Load Verbose PQ Stateful Sig Keys
 
@@ -184,16 +187,16 @@ Get PQ Stateful Sig Key
         Set To Dictionary    ${PQ_STATEFUL_SIG_KEYS}    ${algorithm}=${key}
     END
     RETURN   ${key}
-    
+
 Get PQ Stateful Sig Key Verbose
     [Documentation]    Get the stateful PQ signature key from the global variable in verbose mode.
     ...                If the key is not set, it will be generated and returned.
     [Tags]    keys
     [Arguments]    ${algorithm}   ${body_name}    ${reason}
-    ${name}=    Set Variable    ${algorithm}_${body_name}_${reason}
+    VAR    ${name}=    ${algorithm}_${body_name}_${reason}
     ${key}=    Get From Dictionary   ${PQ_STATEFUL_SIG_KEYS_VERBOSE}   ${name}   ${None}
     IF  '${key}' == '${None}'
-        Fail    The verbose ${body_name} PQ stateful signature key for algorithm '${algorithm}' is not set, for 
+        Fail    The verbose ${body_name} PQ stateful signature key for algorithm '${algorithm}' is not set, for
         ...     the reason ${reason}.
     END
     RETURN    ${key}
@@ -204,14 +207,14 @@ Load PQ Stateful Sig Keys
     ...                stored in the dictionary `${PQ_STATEFUL_SIG_KEYS}` under
     ...                their algorithm names (e.g. `xmss-sha2_20_256`).
     [Tags]    setup  keys
-    VAR    ${directory}    data/keys/xmss_xmssmt_keys
+    VAR    ${directory}=    data/keys/xmss_xmssmt_keys
     ${files}=    List Files In Directory    ${directory}
-    VAR  ${empty}
+    VAR  ${empty}=    ${EMPTY}
     FOR  ${key_file}  IN  @{files}
         ${key_name}=   Replace String     ${key_file}   _layers_    /
         ${algorithm}=   Replace String    ${key_name}   .pem    ${empty}
         ${algorithm}=   Replace String    ${algorithm}   private-key-   ${empty}
-        ${key_path}=    Set Variable    ${directory}/${key_file}
+        VAR    ${key_path}=    ${directory}/${key_file}
         ${is_file}=    Run Keyword And Return Status    OperatingSystem.File Should Exist    ${key_path}
         IF  ${is_file}
             ${key}=    Load Private Key From File    ${key_path}
@@ -219,7 +222,7 @@ Load PQ Stateful Sig Keys
             Set To Dictionary    ${PQ_STATEFUL_SIG_KEYS}    ${algorithm}=${key}
         END
     END
-    
+
 Load Verbose PQ Stateful Sig Keys
     [Documentation]    Load every stateful PQ-signature private key in the `data/keys/xmss_xmssmt_keys` directory.
     ...                Keys are appended to the global list `${BURNED_KEYS}` and
@@ -228,15 +231,14 @@ Load Verbose PQ Stateful Sig Keys
     ...                This keyword is used to load the keys in verbose mode, which means that the keys are
     ...                loaded with the `verbose=True` parameter. This is useful for debugging purposes.
     [Tags]    setup  keys
-    [Arguments]
-    VAR    ${directory}    data/keys/xmss_xmssmt_keys_verbose
+    VAR    ${directory}=    data/keys/xmss_xmssmt_keys_verbose
     ${files}=    List Files In Directory    ${directory}
-    VAR  ${empty}
+    VAR  ${empty}=    ${EMPTY}
     FOR  ${key_file}  IN  @{files}
         ${key_name}=   Replace String     ${key_file}   _layers_    /
         ${algorithm}=   Replace String    ${key_name}   .pem    ${empty}
         ${algorithm}=   Replace String    ${algorithm}   private-key-   ${empty}
-        ${key_path}=    Set Variable    ${directory}/${key_file}
+        VAR    ${key_path}=    ${directory}/${key_file}
         ${is_file}=    Run Keyword And Return Status    OperatingSystem.File Should Exist    ${key_path}
         IF  ${is_file}
             ${key}=    Load Private Key From File    ${key_path}
@@ -244,7 +246,6 @@ Load Verbose PQ Stateful Sig Keys
             Set To Dictionary    ${PQ_STATEFUL_SIG_KEYS_VERBOSE}    ${algorithm}=${key}
         END
     END
-
 
 Set Up CRR Test Cases
     [Documentation]    Prepare the environment variables for the Cross-Certification Request (CRR) tests.
@@ -268,10 +269,10 @@ Set Up CRR Test Cases
     [Tags]    setup  trust   ccr
     ${cert}=   May Load Cert   ${TRUSTED_CA_CERT}
     ${key}=    Load Private Key From File    ${TRUSTED_CA_KEY}   password=${TRUSTED_CA_KEY_PASSWORD}
-    VAR   ${TRUSTED_CA_CERT_OBJ}    ${cert}  scope=Global
-    VAR   ${TRUSTED_CA_KEY_OBJ}     ${key}  scope=Global
+    VAR   ${TRUSTED_CA_CERT_OBJ}=    ${cert}  scope=Global
+    VAR   ${TRUSTED_CA_KEY_OBJ}=     ${key}  scope=Global
     ${cert_chain}=  Build Cert Chain From Dir    ${cert}   ${TRUSTED_CA_DIR}
-    VAR   ${TRUSTED_CA_CERT_CHAIN}   ${cert_chain}   scope=Global
+    VAR   ${TRUSTED_CA_CERT_CHAIN}=   ${cert_chain}   scope=Global
 
 Set UP Trusted PKI RA Cert Chain
     [Documentation]    Load the trusted PKI RA certificate chain into global variables.
@@ -299,23 +300,23 @@ Set UP Trusted PKI RA Cert Chain
         ${der_cert}=    Load And Decode PEM File    ${OTHER_TRUSTED_PKI_CERT}
         ${cert}=   Parse Certificate    ${der_cert}
         ${key}=    Load Private Key From File   ${OTHER_TRUSTED_PKI_KEY}
-        VAR    ${OTHER_TRUSTED_PKI_CERT}    ${cert}    scope=Global
-        VAR    ${OTHER_TRUSTED_PKI_KEY}    ${key}    scope=Global
+        VAR    ${OTHER_TRUSTED_PKI_CERT}=    ${cert}    scope=Global
+        VAR    ${OTHER_TRUSTED_PKI_KEY}=    ${key}    scope=Global
     END
-    VAR   ${INNER_CERT}    ${ISSUED_CERT}    scope=Global
-    VAR   ${INNER_KEY}    ${ISSUED_KEY}    scope=Global
+    VAR   ${INNER_CERT}=    ${ISSUED_CERT}    scope=Global
+    VAR   ${INNER_KEY}=    ${ISSUED_KEY}    scope=Global
     IF  '${RA_CERT_CHAIN_PATH}' == '${None}'
         ${cert_chain}=   Build Cert Chain From Dir    ${OTHER_TRUSTED_PKI_CERT}   ${RA_CERT_CHAIN_DIR}
     ELSE
         ${cert_chain}=   Load Certificate Chain     ${RA_CERT_CHAIN_PATH}
     END
-    VAR   ${RA_CERT_CHAIN}    ${cert_chain}    scope=Global
+    VAR   ${RA_CERT_CHAIN}=    ${cert_chain}    scope=Global
 
 Increase TestIndex
     [Documentation]    Perform the incrementation of the `TestIndex` to update the sender name inside the PKIMessage,
     ...                for each test case.
     ${NUMBER}=    Evaluate    ${TEST_INDEX} + 1
-    VAR    ${TEST_INDEX}    ${NUMBER}    scope=Global   # robocop: off=VAR04
+    VAR    ${TEST_INDEX}=    ${NUMBER}    scope=Global
 
 Try To Log PKIMessage As ASN1
     [Documentation]    Tentatively parse a buffer, assuming it is a DER-encoded PKIMessage, and log its contents.
@@ -425,7 +426,7 @@ Exchange Data With CA
     #    Run Keyword And Ignore Error    Try to Log PKIMessage as ASN1    ${payload}
     Try To Log PKIMessage    ${payload}
     # TODO check if type of payload is a pyasn1 structure, and if it is, der-encode it automatically? Maybe?
-    VAR    &{headers}    Content-Type=application/pkixcmp    Accept-Type=application/pkixcmp
+    VAR    &{headers}=    Content-Type=application/pkixcmp    Accept-Type=application/pkixcmp
     ${response}=    POST
     ...    url=${url}
     ...    data=${payload}
@@ -482,7 +483,7 @@ Response Time Must Be Fresh
 
     ${delta_verbose}=    Subtract Date From Date    ${response_time}    ${request_time}    verbose
     ${delta}=    Subtract Date From Date    ${response_time}    ${request_time}
-    Should Be True    ${delta} < ${tolerance}    Time between request and response exceeds tolerance
+    Should Be True    ${delta} < ${tolerance}    Time between request and response exceeds tolerance: ${delta_verbose}
 
 SenderNonce Must Be At Least 128 Bits Long
     [Documentation]    Ensure that the senderNonce of a PKIMessage is at least 128 bits long
@@ -711,13 +712,13 @@ Exchange PKIMessage
     ...                | ${response_pki_message}= | Exchange PKIMessage | ${request_pki_message} | add_pkibody_prefix=${False} |
     ...
     [Tags]    exchange    http
-    [Arguments]    ${request_pki_message}    ${url}=${CA_CMP_URL}    ${pkibody_type}=${None}    ${add_pkibody_prefix}=${APPEND_PKIBODY_URL_SUFFIX}
-    ${effective_url}=    Set Variable    ${url}
+    [Arguments]    ${request_pki_message}    ${url}=${CA_CMP_URL}    ${pkibody_type}=${None}    ${add_pkibody_prefix}=${APPEND_PKIBODY_URL_SUFFIX}  # robocop: off=ARG01
+    VAR    ${effective_url}=    ${url}
     IF    '${pkibody_type}' != '${None}'
-        ${effective_url}=    Set Variable    ${url}/${pkibody_type}
+        VAR    ${effective_url}=    ${url}/${pkibody_type}
     ELSE IF    ${APPEND_PKIBODY_URL_SUFFIX}
         ${body_name}=    Get Cmp Message Type    ${request_pki_message}
-        ${effective_url}=    Set Variable    ${url}/${body_name}
+        VAR    ${effective_url}=    ${url}/${body_name}
     END
     ${encoded_request}=    Encode To Der    ${request_pki_message}
     Log Base64    ${encoded_request}
@@ -781,7 +782,7 @@ Generate Default Key
     ...                --------
     ...                | ${private_key}=    Generate Default Key |
     [Tags]    key
-    VAR     &{params}    length=${DEFAULT_KEY_LENGTH}    curve=${DEFAULT_ECC_CURVE}
+    VAR     &{params}=    length=${DEFAULT_KEY_LENGTH}    curve=${DEFAULT_ECC_CURVE}
     ${private_key}=    Generate Unique Key    algorithm=${DEFAULT_ALGORITHM}    &{params}
     RETURN    ${private_key}
 
@@ -849,7 +850,7 @@ Generate Default Composite Sig Key
     ...               | ${key}= | Generate Default Composite Sig Key |
     ...
     [Tags]         composite-sig    key
-    VAR   &{params}  trad_name=${DEFAULT_TRAD_ALG}
+    VAR   &{params}=  trad_name=${DEFAULT_TRAD_ALG}
     ...              length=${DEFAULT_KEY_LENGTH}    curve=${DEFAULT_ECC_CURVE}
     ...              pq_name=${DEFAULT_PQ_SIG_ALG}
     # Generates always the latest (supported) version of the algorithm.
@@ -892,7 +893,7 @@ Default Protect PKIMessage
         ${args}=    Set To Dictionary    ${args}   protection=${DEFAULT_MAC_ALGORITHM}
         ${prot_pkimessage}=    Protect PKIMessage    ${pki_message}    &{args}
     ELSE IF  '${protection}' == 'unprotected'
-        VAR    ${prot_pkimessage}    ${pki_message}
+        VAR    ${prot_pkimessage}=    ${pki_message}
     ELSE
         ${prot_pkimessage}=    Protect PKIMessage    ${pki_message}    &{args}
     END
@@ -933,15 +934,15 @@ Confirm Certificate If Needed
         ELSE
             ${args}=    May Patch Params   ${params}    &{CERT_CONF_DEF_VALS}
         END
-        ${params}=    May Patch Params    ${params}    pvno=3   # robocop: off=VAR08
+        ${params}=    May Patch Params    ${params}    pvno=3
         ${cert}=    Get Cert From PKIMessage    ${response}
         ${protection}=   Get From Dictionary    ${args}    protection
         IF  '${protection}' == 'signature'
-            VAR   ${exclude_fields}    sender,senderKID
-            VAR   ${for_mac}    ${False}
+            VAR   ${exclude_fields}=    sender,senderKID
+            VAR   ${for_mac}=    ${False}
         ELSE
-            VAR   ${exclude_fields}    ${None}
-            VAR   ${for_mac}    ${True}
+            VAR   ${exclude_fields}=    ${None}
+            VAR   ${for_mac}=    ${True}
         END
         ${cert_req_id}=    Get From Dictionary    ${args}    cert_req_id   ${None}
         ${cert_conf}=   Build Cert Conf From Resp  ${response}   sender=${sender}
@@ -996,23 +997,23 @@ Confirm EncrCert Certificate If Needed
     ${for_mac}=    Get From Dictionary    ${params}    for_mac   ${False}
     ${for_kem_based_mac}=    Get From Dictionary    ${params}    for_kem_based_mac   ${False}
     IF  ${for_mac}
-        VAR   ${exclude_fields}    ${None}
+        VAR   ${exclude_fields}=    ${None}
     ELSE IF   ${for_kem_based_mac}
-        VAR   ${for_mac}    ${True}
-        VAR   ${exclude_fields}    ${None}
+        VAR   ${for_mac}=    ${True}
+        VAR   ${exclude_fields}=    ${None}
     ELSE
-        VAR   ${exclude_fields}    sender,senderKID
+        VAR   ${exclude_fields}=    sender,senderKID
     END
     ${cert_conf}=   Build Cert Conf From Resp  ${response}   cert=${cert}   recipient=${recipient}   pvno=3
     ...             sender=${SENDER}   for_mac=${for_mac}     cert_req_id=${cert_req_id}    exclude_fields=${exclude_fields}
 
     IF  ${for_kem_based_mac}
         ${ss}=   Get From Dictionary    ${params}    shared_secret
-                ${protected_cert_conf}=  Protect PKIMessage KEMBasedMAC     ${cert_conf}    shared_secret=${ss}
+        ${protected_cert_conf}=  Protect PKIMessage KEMBasedMAC     ${cert_conf}    shared_secret=${ss}
     ELSE IF  ${for_mac}
         ${protected_cert_conf}=  Default Protect With MAC    ${cert_conf}
     ELSE
-        ${protected_cert_conf}=  Default Protect PKIMessage    ${cert_conf}    &{params}
+        ${protected_cert_conf}=  Default Protect PKIMessage    ${cert_conf}    &{params}  # robocop: off=VAR02
     END
     ${suffix}=    Get From Dictionary    ${params}    suffix    ${None}
     ${base_url}=    Get From Dictionary    ${params}    base_url    ${CA_BASE_URL}
@@ -1040,7 +1041,7 @@ Get Next Common Name
     ...
     [Tags]    setup
     IF    ${ALLOW_ONLY_ONE_SENDER}    RETURN    ${DEFAULT_X509NAME}
-    VAR    ${cm}    ${DEFAULT_X509NAME} ${TEST_INDEX}
+    VAR    ${cm}=    ${DEFAULT_X509NAME} ${TEST_INDEX}
     Increase TestIndex
     RETURN    ${cm}
 
@@ -1072,9 +1073,9 @@ Build Composite Signature Request
     END
     ${protection}=   Get From Dictionary    ${DEFAULT_PROTECTION_VALS}    protection   signature
     IF  '${protection}' == 'signature'
-        VAR   ${exclude_fields}    sender,senderKID
+        VAR   ${exclude_fields}=    sender,senderKID
     ELSE
-        VAR   ${exclude_fields}    ${None}
+        VAR   ${exclude_fields}=    ${None}
     END
     ${cm}=    Get Next Common Name
     ${ir}=   Build Ir From Key    ${comp_key}  common_name=${cm}  sender=${SENDER}
@@ -1293,7 +1294,7 @@ Generate Default MAC Protected PKIMessage
     ...                - `mac_alg`: The protection algorithm to use. Defaults to the algorithm specified in the config.
     ...                If `False` is parsed, an unprotected message is returned.
     [Arguments]    ${mac_alg}=${DEFAULT_MAC_ALGORITHM}   ${allow_implicit_confirm}=${ALLOW_IMPLICIT_CONFIRM}
-    VAR    ${for_mac}    ${SUPPORT_DIRECTORY_CHOICE_FOR_MAC_PROTECTION}
+    VAR    ${for_mac}=    ${SUPPORT_DIRECTORY_CHOICE_FOR_MAC_PROTECTION}
     IF    ${ALLOW_IR_MAC_BASED}
         # Generate the necessary certificate template and key for IR protection
         ${cert_template}    ${key}=    Generate CertTemplate For Testing
@@ -1358,7 +1359,7 @@ Issue New Cert For Testing
     IF    '${key}' == '${None}'
         ${cert_template}   ${key}=    Generate CertTemplate For Testing
     ELSE
-        VAR   ${cert_template}   ${None}
+        VAR   ${cert_template}=   ${None}
     END
     ${ir}=    Build IR From Key   ${key}    cert_template=${cert_template}    recipient=${RECIPIENT}
     ...                  implicit_confirm=${ALLOW_IMPLICIT_CONFIRM}    exclude_fields=sender,senderKID
@@ -1465,7 +1466,7 @@ Exchange Migration PKIMessage
     [Documentation]    Exchange a PKIMessage with the Mock CA
     [Arguments]    ${ir}    ${ca_base_url}=${CA_BASE_URL}    ${suffix}=${NONE}
     ${url}=    Add URL Suffix    ${ca_base_url}    ${suffix}
-    VAR     ${APPEND_PKIBODY_URL_SUFFIX}    ${False}     scope=TEST
+    VAR     ${APPEND_PKIBODY_URL_SUFFIX}=    ${False}     scope=TEST
     ${response}=    Exchange PKIMessage    ${ir}    ${url}
     RETURN    ${response}
 
@@ -1566,8 +1567,8 @@ Issued NEG RSA KTRI CERT
     PKIStatus Must Be    ${response}    accepted
     ${cert}=   Confirm Certificate If Needed    ${response}  url=${url}
     Must Not Contain KeyUsage    ${cert}   keyEncipherment
-    VAR   ${NEG_KTRI_CERT}     ${cert}  scope=Global  # robocop: off=VAR04
-    VAR   ${NEG_KTRI_KEY}      ${key}   scope=Global  # robocop: off=VAR04
+    VAR   ${NEG_KTRI_CERT}=     ${cert}  scope=Global
+    VAR   ${NEG_KTRI_KEY}=      ${key}   scope=Global
 
 ISSUE POS RSA KTRI Cert
     [Documentation]    Issue a new RSA positive KTRI certificate for the EnvelopedData tests.
@@ -1596,8 +1597,8 @@ ISSUE POS RSA KTRI Cert
     PKIMessage Body Type Must Be    ${response}    ip
     PKIStatus Must Be    ${response}    accepted
     ${cert}=   Confirm Certificate If Needed    ${response}  url=${url}
-    VAR   ${KGA_KTRI_CERT}     ${cert}  scope=Global  # robocop: off=VAR04
-    VAR   ${KGA_KTRI_KEY}      ${key}   scope=Global  # robocop: off=VAR04
+    VAR   ${KGA_KTRI_CERT}=     ${cert}  scope=Global
+    VAR   ${KGA_KTRI_KEY}=      ${key}   scope=Global
 
 Issue NEG ECC KARI Cert
     [Documentation]    Issue a new ECC negative KARI certificate for the EnvelopedData tests.
@@ -1626,10 +1627,10 @@ Issue NEG ECC KARI Cert
     PKIStatus Must Be    ${response}    accepted
     ${cert}=   Confirm Certificate If Needed    ${response}  url=${url}
     Must Not Contain KeyUsage    ${cert}   keyAgreement
-    VAR   ${NEG_KARI_CERT}     ${cert}  scope=Global   # robocop: off=VAR04
-    VAR   ${NEG_KARI_KEY}      ${key}   scope=Global   # robocop: off=VAR04
+    VAR   ${NEG_KARI_CERT}=     ${cert}  scope=Global
+    VAR   ${NEG_KARI_KEY}=      ${key}   scope=Global
 
-Issue POS ECC KARI Cert   # robocop: off=LEN03
+Issue POS ECC KARI Cert
     [Documentation]    Issue a new ECC positive KARI certificate for the EnvelopedData tests.
     ...                This certificate is positive, because the keyAgreement and digitalSignature
     ...                KeyUsage bits are set.
@@ -1656,8 +1657,8 @@ Issue POS ECC KARI Cert   # robocop: off=LEN03
     PKIMessage Body Type Must Be    ${response}    ip
     PKIStatus Must Be    ${response}    accepted
     ${cert}=   Confirm Certificate If Needed    ${response}  url=${url}
-    VAR   ${KGA_KARI_CERT}     ${cert}  scope=Global   # robocop: off=VAR04
-    VAR   ${KGA_KARI_KEY}      ${key}   scope=Global   # robocop: off=VAR04
+    VAR   ${KGA_KARI_CERT}=     ${cert}  scope=Global
+    VAR   ${KGA_KARI_KEY}=      ${key}   scope=Global
 
 Set Up EnvelopedData Certs For Tests
     [Documentation]    Set up the KGA certs for the tests. This is done by creating a new key and
@@ -1769,12 +1770,12 @@ Setup PQ Sig Cert
     ${cm}=    Get Next Common Name
     ${extensions}=  Prepare Extensions  digitalSignature
     IF  ${ALLOW_MAC_PROTECTION}
-        VAR   ${protection}    ${DEFAULT_MAC_ALGORITHM}
+        VAR   ${protection}=    ${DEFAULT_MAC_ALGORITHM}
         ${ir}=  Build Ir From Key    ${pq_key}   ${cm}   extensions=${extensions}
         ...     recipient=${RECIPIENT}   sender=${sender}   for_mac=True
         ${prot_ir}=    Default Protect With MAC      ${ir}
     ELSE
-        VAR   ${protection}    signature
+        VAR   ${protection}=    signature
         ${ir}=  Build Ir From Key    ${pq_key}   ${cm}   extensions=${extensions}
         ...     recipient=${RECIPIENT}   exclude_fields=sender,senderKID
         ${prot_ir}=    Default Protect PKIMessage    ${ir}
@@ -1786,8 +1787,8 @@ Setup PQ Sig Cert
     ${pq_cert}=   Confirm Certificate If Needed    ${response}   url=${url}   protection=${protection}
     ${cert_chain}=   Build CMP Chain From PKIMessage    ${response}  ${pq_cert}
     Write Certs To Dir    ${cert_chain}  pq_sig_chain
-    VAR   ${PQ_SIG_CERT}     ${pq_cert}  scope=Global  # robocop: off=VAR04
-    VAR   ${PQ_SIG_KEY}      ${pq_key}  scope=Global  # robocop: off=VAR04
+    VAR   ${PQ_SIG_CERT}=     ${pq_cert}  scope=Global
+    VAR   ${PQ_SIG_KEY}=      ${pq_key}  scope=Global
 
 Setup Composite Sig Cert
     [Documentation]    Issue a new composite signature certificate for the tests.
@@ -1799,12 +1800,12 @@ Setup Composite Sig Cert
     ${url}=   Get Composite Issuing URL
     ${extensions}=  Prepare Extensions  digitalSignature
     IF  ${ALLOW_MAC_PROTECTION}
-        VAR   ${protection}    ${DEFAULT_MAC_ALGORITHM}
+        VAR   ${protection}=    ${DEFAULT_MAC_ALGORITHM}
         ${ir}=  Build Ir From Key    ${comp_key}   ${cm}   extensions=${extensions}
         ...     recipient=${RECIPIENT}   sender=${sender}   for_mac=True
         ${prot_ir}=    Default Protect With MAC      ${ir}
     ELSE
-        VAR   ${protection}    signature
+        VAR   ${protection}=    signature
         ${ir}=  Build Ir From Key    ${comp_key}   ${cm}   extensions=${extensions}
         ...     recipient=${RECIPIENT}   exclude_fields=sender,senderKID
         ${prot_ir}=    Default Protect PKIMessage    ${ir}
@@ -1815,8 +1816,8 @@ Setup Composite Sig Cert
     ${comp_cert}=   Confirm Certificate If Needed    ${response}   url=${url}   protection=${protection}
     ${cert_chain}=   Build CMP Chain From PKIMessage    ${response}  ${comp_cert}
     Write Certs To Dir    ${cert_chain}  composite_sig_chain
-    VAR   ${COMPOSITE_SIG_CERT}     ${comp_cert}  scope=Global  # robocop: off=VAR04
-    VAR   ${COMPOSITE_SIG_KEY}      ${comp_key}  scope=Global  # robocop: off=VAR04
+    VAR   ${COMPOSITE_SIG_CERT}=     ${comp_cert}  scope=Global
+    VAR   ${COMPOSITE_SIG_KEY}=      ${comp_key}  scope=Global
 
 Build KEMBasedMAC General Message
     [Documentation]    Build a KEMBasedMAC General Message, to establish a KEM shared secret.

@@ -1,21 +1,28 @@
+*** Comments ***
 # Copyright 2024 Siemens AG
 #
 # SPDX-License-Identifier: Apache-2.0
+
 
 *** Settings ***
 Documentation     An example resource file with configuration options that are meant for use on your local development
 ...               system. Use this file as a template when adapting the tests to a specific environment.
 
+
 *** Variables ***
-${CA_CMP_URL}    http://139.25.105.164:5556/lraserver/default/
-${CA_BASE_URL}    http://139.25.105.164:5556/lraserver/default/
-# If set to True, the PKIBody type is appended to the URL (e.g. /default/ir).
+${CA_CMP_URL}    http://127.0.0.1:8000/pkix
+${CA_BASE_URL}   http://127.0.0.1:8000/pkix
+# If set to True, the PKIBody type is appended to the URL (e.g. /pkix/ir).
 ${APPEND_PKIBODY_URL_SUFFIX}    ${False}
+
+${CERT_PATH}        config/cert
+${CA_CLIENT_CERT}   ${CERT_PATH}/PPKI_Playground_CMP.p12
+${CA_CLIENT_KEY}    ${CERT_PATH}/PPKI_Playground_CMP.p12
 
 # The initial issued certificate and key for running the tests.
 ${ISSUED_KEY}    ${None}
 ${ISSUED_CERT}   ${None}
-# The initial issued certificate and key for running the tests setup.
+# Certificates and Keys to set.
 ${INIT_SUFFIX}   ${None}
 ${INITIAL_KEY_PATH}    ${None}
 ${INITIAL_CERT_PATH}   ${None}
@@ -30,15 +37,12 @@ ${LWCMP}   ${True}
 ${ENFORCE_RFC9481}   ${True}
 ${CMP_PROFILE}   cmp
 
-
-${PRESHARED_SECRET}    SiemensIT
-${SENDER}              CloudCA-Integration-Test-User
-${RECIPIENT}           CloudPKI-Integration-Test
-
-#${CA_CMP_URL}    https://signservice-playground.ct.siemens.com/ejbca/publicweb/cmp/PlaygroundMdcNameExtension
-${CERT_PATH}        config/cert
-${CA_CLIENT_CERT}   ${CERT_PATH}/PPKI_Playground_CMP.p12
-${CA_CLIENT_KEY}    ${CERT_PATH}/PPKI_Playground_CMP.p12
+# Root certificates that we trust when verifying the identity of the server, this applies when sending CMP-over-HTTP
+# requests
+@{CA_TRUSTED_ROOTS}    Create List
+...    ${CERT_PATH}/PPKIPlaygroundECCRootCAv10.crt
+...    ${CERT_PATH}/PPKIPlaygroundInfrastructureRootCAv10.crt
+...    ${CERT_PATH}/PPKIPlaygroundRSARootCAv10.crt
 
 ${ALLOW_ONLY_HTTP_STATUS_CODE}    200, 201, 202, 203, 3xx, 4xx, 5xx
 ${DEFAULT_X509NAME}    C=DE,L=Munich,CN=Hans MustermannG11111111111111111111
@@ -71,8 +75,8 @@ ${ALLOW_ISSUING_OF_CA_CERTS}  ${True}
 ${ALLOW_CMP_EKU_EXTENSION}  ${True}
 
 ##### Section 3
-#Indicating if the PKIFailInfo must be set correctly.
-${FAILINFO_MUST_BE_CORRECT}=    True
+# Indicating if the PKIFailInfo must be set correctly.
+${FAILINFO_MUST_BE_CORRECT}    True
 # For messageTime check.
 ${MAX_ALLOW_TIME_INTERVAL_RECEIVED}  ${-500}
 
@@ -124,7 +128,6 @@ ${NEG_URI_RELATED_CERT}   ${None}
 ${ISSUING_SUFFIX}    ${None}
 ${COMPOSITE_URL_PREFIX}    ${None}
 ${CATALYST_SIGNATURE}    ${None}
-${SUN_HYBRID_SUFFIX}    ${None}
 ${CHAMELEON_SUFFIX}    ${None}
 ${RELATED_CERT_SUFFIX}    ${None}
 ${MULTI_AUTH_SUFFIX}    ${None}
