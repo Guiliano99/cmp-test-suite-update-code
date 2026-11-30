@@ -164,6 +164,7 @@ of creating a new one.
 | cp             | Tests related only to the `Certification Response` body.                                           |
 | cr             | Tests related only to the `Certification Request` body.                                            |
 | rr             | Tests related to the `Revocation or Revive Request` body.                                          |
+| revive         | Certificate revival tests. Add `--exclude revive` to the Robot command for Lightweight CMP-only CAs. |
 | general-message| Tests related to the `General Message` body.                                                       |
 | batching       | Tests related to processing multiple certificate requests in a single batch.                       |
 | certConf       | Tests related to the `Certificate Confirmation` body.                                              |

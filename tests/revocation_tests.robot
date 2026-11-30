@@ -427,9 +427,7 @@ CA MUST Reject Revive Request With Invalid Issuer
     ...    CertTemplate with correct issuer and serial number fields. We send a revive request with an
     ...    invalid issuer field. The CA MUST reject the request, potentially responding
     ...    with the failInfo `badCertId`.
-    ...    RFC 9483 does not define revive requests, so this test is skipped with LWCMP enabled.
     [Tags]    negative    revive
-    Skip If    ${LWCMP}    Skipped because RFC 9483 does not define revive requests.
     ${rev_cert}   ${rev_key}=   Revoke Certificate    ${REVOCATION_CERT}    ${REVOCATION_KEY}
     ${modified_issuer}=    Modify Common Name Cert    ${rev_cert}    issuer=True
     ${cert_template}=    Prepare CertTemplate  issuer=${modified_issuer}  cert=${rev_cert}
@@ -447,9 +445,7 @@ CA MUST Reject Revive Request With Invalid Subject
     ...    provided as additional information, it MUST match the subject of the certificate being revived.
     ...    We send a revive request with an invalid sender inside the CertTemplate.
     ...    The CA MUST reject the request and may respond with the optional failInfo `badCertId`.
-    ...    RFC 9483 does not define revive requests, so this test is skipped with LWCMP enabled.
     [Tags]    add-info    certTemplate    negative    revive
-    Skip If    ${LWCMP}    Skipped because RFC 9483 does not define revive requests.
     ${cert}   ${key}=   Revoke Certificate    ${REVOCATION_CERT}    ${REVOCATION_KEY}
     ${modified_subject}=    Modify Common Name Cert    ${cert}    issuer=False
     ${cert_template}=    Prepare CertTemplate
@@ -470,9 +466,7 @@ CA MUST Reject Revive Request With Non-Revoked serialNumber
     ...    for certificates that have been revoked. We send a revive request for a certificate that has not
     ...    been revoked. The CA MUST reject the request and may respond with the optional failInfo
     ...    `badCertId`.
-    ...    RFC 9483 does not define revive requests, so this test is skipped with LWCMP enabled.
     [Tags]    negative    revive
-    Skip If    ${LWCMP}    Skipped because RFC 9483 does not define revive requests.
     ${rr}=    Build CMP Revive Request
     ...    cert=${REVOCATION_CERT}
     ...    recipient=${RECIPIENT}
@@ -488,9 +482,7 @@ CA MUST Accept Valid Revive Request
     ...    corresponding to the certificate being revived. We send a valid revive request with
     ...    all required details. The CA MUST accept the request and successfully revive the
     ...    certificate.
-    ...    RFC 9483 does not define revive requests, so this test is skipped with LWCMP enabled.
     [Tags]    positive    revive
-    Skip If    ${LWCMP}    Skipped because RFC 9483 does not define revive requests.
     ${cert}   ${key}=   Revoke Certificate
     ${rr}=    Build CMP Revive Request
     ...    cert=${cert}
@@ -545,9 +537,7 @@ CA MUST Accept A Revocation Revive From Trusted PKI Management Entity
     ...    from a trusted PKI management entity. If allowed by policy, the CA MUST accept the request and
     ...    and revive the certificate. If not allowed, the CA MUST reject the request and may respond with
     ...    the optional failinfo `certRevoked`.
-    ...    RFC 9483 does not define revive requests, so this test is skipped with LWCMP enabled.
     [Tags]    policy-dependent    positive    revive    trust
-    Skip If    ${LWCMP}    Skipped because RFC 9483 does not define revive requests.
     ${is_set}=    Is Certificate And Key Set    ${OTHER_TRUSTED_PKI_CERT}    ${OTHER_TRUSTED_PKI_KEY}
     Skip If    not ${is_set}    Skipped because `OTHER_TRUSTED_PKI_KEY` and/or `OTHER_TRUSTED_PKI_CERT` are not set.
     ${rev_cert}   ${_}=   Revoke Certificate    ${REVOCATION_CERT}    ${REVOCATION_KEY}
