@@ -44,29 +44,29 @@ An arrow means "imports". Nothing imports upward.
           pkixutils          PKIX structures (ASN.1); imports only cryptoutils_py
               |
               v
-     cryptoutils_py.keyops   key wrappers: sign, verify, load a key, SPKI
-              |
+        cryptoutils_py       keyless algorithms, the Profile, and keyops (glue and
+              |              re-exports of key operations); own repo cryptoutils-py
               v
-         keyutils_py         keys
-              |
+         keyutils_py         keys, the operations a key performs, and what they need
+              |              (hash registry, hash and MGF1 identifiers, DER helpers)
               v
-        cryptoutils_py       algorithms without keys, and the Profile
-              |
-              v
-   pyasn1, pyasn1-alt-modules, cryptography, pycryptodome
+   pyasn1, pyasn1-alt-modules, cryptography, pycryptodome, liboqs
 ```
 
 | Package (import name) | Where it lives | What it owns | It changes when |
 |---|---|---|---|
-| `cryptoutils_py` (new) | keyutils-py repo, inside the keyutils-py distribution | Hash, MAC, KDF, key wrap, content encryption; the PKIX MACs (PasswordBasedMac, PBMAC1, DHBasedMac, KEM-based MAC); their OIDs and AlgorithmIdentifier builders; the **Algorithm Profile**; and, in the submodule `keyops`, the thin key wrappers that pkixutils and pkixca call | a keyless algorithm or OID is added; a shared Profile is added; a wrapper is added |
-| `keyutils_py` | same repo, same distribution | Keys: generate, load, save, SPKI; signature AlgorithmIdentifiers; sign and verify; KEM, ECDH, key transport; the key side of the CMS recipients; key and signature mutators | a key type, a key or signature OID, or key logic changes |
+| `cryptoutils_py` (new) | its own private repository `Guiliano99/cryptoutils-py` (from the DefaultPy template, created 2026-11-30); depends on keyutils-py | MAC, KDF, key wrap, content encryption; the PKIX MACs (PasswordBasedMac, PBMAC1, DHBasedMac, KEM-based MAC); the CMS key-encryption-key derivation; their OIDs, rows and AlgorithmIdentifier builders; the **Algorithm Profile**; and, in `keyops`, the glue and the re-exports of key operations that pkixutils and pkixca call | a keyless algorithm or OID is added; a shared Profile is added; a glue function is added |
+| `keyutils_py` | keyutils-py (public); never imports cryptoutils-py | Keys: generate, load, save, SPKI; signature and key-transport AlgorithmIdentifiers; sign and verify; KEM, ECDH, MQV, RSA encryption; the key entry points for the CMS recipients; key and signature mutators; and what these need: the hash registry, hash and MGF1 identifiers, DER helpers, base exceptions | a key type, a key or signature OID, a hash, or key logic changes |
 | `pkixutils` | pkixutils-py | PKIX structures: X.509, CSR, CRL, OCSP, CMS, CRMF (later CMC) | a structure, extension or field is added or corrected |
 | `pkixca` | pkixca-py | The protocol-independent test CA: policy, issuing, the revocation database, the key-update database, one table from refusal to protocol error | a CA rule or CA state changes |
 | `x509verbose` | x509verbose-testing (today x509-fuzzing) | Negative values as reusable scenarios (sizes, string types, bit patterns, undecodable data) | a negative value or scenario is added |
 | `pkix_devtools` | keyutils-py repo, distribution pkix-devtools | Tooling and CI workflows; new: the OpenSSL oracles and the pkilint checks | tooling or an oracle changes |
 | each suite | its own repo | Protocol messages, transport, the mock front end, Robot tests | protocol tests change |
 
-No new repository, no new distribution, no new pin and no new deploy key are needed.
+One new repository: `Guiliano99/cryptoutils-py` (private), with a local clone.
+keyutils-py stays public and installable by anyone, because it never depends on cryptoutils-py. While
+cryptoutils-py is private, every repository that depends on it (pkixutils, pkixca, x509verbose, the suites)
+needs a deploy key for it in CI, and the shared CI workflow of pkix-devtools needs a third key slot (sub-plan P2).
 
 **pkixutils, pkixca and x509verbose import only `cryptoutils_py`** for everything cryptographic. They never
 import `keyutils_py`; a suite does so only for what has no wrapper (key classes, the mutators for negative
@@ -76,24 +76,24 @@ tests).
 
 | Change | Files touched | Pins that move |
 |---|---|---|
-| A new KDF, MAC, hash or content cipher with new OIDs | `cryptoutils_py` only: one row, plus primitive / mechanism / builder for a new family, plus tests | the keyutils-py commit in consumers that want it |
+| A new KDF, MAC or content cipher with new OIDs | cryptoutils-py only: one row, plus primitive / mechanism / builder for a new family, plus tests | the cryptoutils-py commit in consumers that want it; keyutils-py does not move |
 | A new key type (for example a post-quantum signature) | `keyutils_py` only, plus one key-usage row in `pkixutils.x509` | keyutils, then pkixutils, pkixca, suites |
 | A new Profile for one suite | one file in the suite, about five lines | none |
-| A new shared Profile (for example LwCMP+PQC) | `cryptoutils_py/profile.py` and its test | the keyutils-py commit |
+| A new shared Profile (for example LwCMP+PQC) | `cryptoutils_py/profile.py` and its test | the cryptoutils-py commit |
 | A new or corrected structure | one pkixutils module and its test | pkixutils |
 | A CA rule or a new refusal code | pkixca (one row in the failure table) | pkixca |
 | New negative values | x509verbose | x509verbose |
 
 **Where the rule has limits** (stated so nobody is surprised later):
 
-1. The split is by package, file and reviewer, not by release. `cryptoutils_py` and `keyutils_py` ship in one
-   distribution with one git commit, so a new KDF still moves the keyutils-py pin. They become two
-   distributions on the day of the first PyPI release.
-2. "A new KDF touches only cryptoutils_py" becomes fully true only after the key classes call the shared
-   primitives. Today some call the `cryptography` library directly (listed in section 4.1).
+1. keyutils-py keeps the keyless code its own key operations need (the hash registry, hash and MGF1
+   identifiers, DER helpers, base exceptions, the KDFs inside key algorithms, key-file encryption), because it
+   cannot import cryptoutils-py. A new hash therefore changes keyutils-py first, then cryptoutils-py.
+2. Each cryptoutils-py release pins one keyutils-py commit, so a key change reaches pkixutils only after a
+   cryptoutils-py bump. With agents, such a bump is a small routine pull request (your point of 2026-11-30).
 3. Signature algorithms are bound to key types (for ML-DSA the key OID is the signature OID), so a new
    signature OID is a keyutils change.
-4. A new key-agreement OID touches a row in `cryptoutils_py` and the recipient code in `keyutils_py`.
+4. A new key-agreement OID touches a row in cryptoutils-py and, when it needs a new key operation, keyutils-py.
 
 ## 3. Decisions
 
@@ -101,30 +101,24 @@ All are mine to make after your "use your own metric"; each can be vetoed at app
 one owner per duty, one reason to change per package, no import cycle, least coordination cost (repos, pins,
 deploy keys), small reviewable pull requests.
 
-**D1. `cryptoutils_py` is a second import package inside the keyutils-py distribution.**
-- Why this form: `keyutils_py/__init__.py` imports all key code, so a subpackage `keyutils_py.algorithms` could
-  never be imported without the keys. A sibling package can; a test checks that `import cryptoutils_py` leaves
-  `keyutils_py` out of `sys.modules`. Packaging it is two strings in `pyproject.toml`.
-- Why not a separate distribution or repo: pins are git commits, so both would move with one commit anyway. A
-  second distribution adds a requirement name no index serves; the one pip consumer (remote-attest-e2e) would
-  break, and about nine consumers would need a source line.
-- The name `cryptoutils_py` does not collide with the CMP module `resources/cryptoutils.py`; a top-level
-  `cryptoutils` would (`PYTHONPATH=./resources`, and Robot loads that file by path).
-- Four small cuts make the direction hold (exact lines in section 4.1): one constant, the split of
-  `get_hash_from_oid`, the split of `list_algorithms`, and the key-transport and key-agreement rows.
-- `keyutils_py` keeps re-exporting every moved name, so no consumer import changes.
-- The key wrappers live in the submodule `cryptoutils_py.keyops` (your point of 2026-11-30). Keys need hashes
-  and KDFs, so the keyless modules sit below `keyutils_py`; the wrappers call `keyutils_py`, so they sit above
-  it. Both fit in one package because `cryptoutils_py/__init__` never imports `keyops`: `import
-  cryptoutils_py` still loads no key code, and there is no import cycle. Two rules are enforced by the
-  boundary check and a test: only `keyops` may import `keyutils_py`, and `keyutils_py` may import only the
-  keyless modules.
-- The cost, stated plainly: two packages of one distribution depend on each other in both directions, held
-  apart by those two rules. The gain: one crypto API for every consumer, and `keyutils_py` can be reorganised
-  without touching pkixutils.
-- This revises two earlier decisions: "no package named cryptoutils" (2026-11-17) and "the PKIX MAC
-  constructions live in the pkixutils.crypto facade" (2026-11-21/22). Reason: with them in the facade, a new
-  MAC or cipher needs changes in two repos, which is what you want to avoid.
+**D1. `cryptoutils_py` is its own package in its own private repository, and it depends on keyutils-py.**
+- Your decisions of 2026-11-30: a separate repository (with agents a pin bump is cheap), private, made from the
+  DefaultPy template, and the dependency runs from cryptoutils-py to keyutils-py, never the reverse.
+- What that gives: a new keyless algorithm never moves the keyutils-py pin; keyutils-py stays a public package
+  without a new dependency; there is no import cycle and no need for the earlier "cuts".
+- What keyutils-py keeps, because its key operations need it and it cannot import cryptoutils-py: the hash
+  registry and its functions, the hash and MGF1 AlgorithmIdentifier builders, the DER helpers, the base
+  exceptions, the KDFs inside key algorithms and the key-file encryption. cryptoutils-py imports these; it does
+  not copy them.
+- The keyless code of the open keyutils-py branches (pull request #15, `pkix-crypto-api`, `algorithm-provider`)
+  does not land in keyutils-py; it is copied into cryptoutils-py file by file. keyutils-py cannot re-export
+  those names, so consumers that pinned the branches switch their imports (keyutils-py #49).
+- The glue lives in `cryptoutils_py.keyops` (your choice), together with plain re-exports of the key
+  operations consumers need, so pkixutils imports only `cryptoutils_py`.
+- Names: distribution `cryptoutils-py`, import `cryptoutils_py` (no clash with the CMP module
+  `resources/cryptoutils.py`, which a top-level `cryptoutils` would have).
+- This revises "no package named cryptoutils" (2026-11-17), "the PKIX MAC constructions live in the
+  pkixutils.crypto facade" (2026-11-21/22), and the first form of D1 (a second package inside keyutils-py).
 
 **D2. One owner for each operation that mixes keys and algorithms.**
 - **Your rule of 2026-11-30 decides it:** `keyutils_py` holds only key algorithms and the operations a key
@@ -276,24 +270,23 @@ Refs: keyutils `main` 2353f45, **P** = `pkix-crypto-api` 8c0d188, **A** = `algor
 pkixutils **PX** = `csr-negative` c2f00b4; pkixca 27a6051; x509-fuzzing `main` 3e35a48 and **R** =
 `rf-keywords-key-usage` 5e7e77a. Private helpers are not listed.
 
-### 4.1 `cryptoutils_py` (new package; nothing exists yet)
+### 4.1 `cryptoutils_py` (repository `Guiliano99/cryptoutils-py`; only the template exists yet)
+
+Names marked "stays in keyutils" are imported from `keyutils_py`, not copied.
 
 | Module | Public names | Source |
 |---|---|---|
-| `exceptions` | `CryptoError`, `BadAlg`, `BadAlgParams`, `BadAsn1Data`, `IntegrityError` | from keyutils P `exceptions` (`KeyUtilsError` becomes an alias of `CryptoError`) |
+| `exceptions` | `BadAlgParams`, `IntegrityError`, derived from the keyutils-py base classes (`BadAlg`, `BadAsn1Data` and `KeyUtilsError` stay in keyutils) | from keyutils P `exceptions` |
 | | `ProfileViolation` | new |
-| `asn1utils` | `encode_to_der`, `try_decode_pyasn1`, `prepare_bit_string`, `get_asn1_bytes_value` | from keyutils `asn1utils` |
-| | `decode_pem_string` | from keyutils `utils` |
-| `hashes` | `compute_hash`, `sha_alg_name_to_oid`, `hash_name_to_instance`, `get_hash_from_oid` (plain hashes), `SHA2_OID_2_NAME`, `SHA2_NAME_2_OID`, `SHA_OID_2_NAME` | from keyutils P `oids` |
-| | `FixedSHAKE128`, `FixedSHAKE256` | from keyutils `data_objects` |
-| | `HASH_ALG_TO_STRENGTH` | from keyutils `security` |
+| `asn1utils` | (`encode_to_der`, `try_decode_pyasn1`, `prepare_bit_string`, `get_asn1_bytes_value`, `decode_pem_string` stay in keyutils) | — |
+| `hashes` | none: the hash registry, `compute_hash`, `sha_alg_name_to_oid`, `hash_name_to_instance`, `get_hash_from_oid`, the SHA tables, `FixedSHAKE128`/`FixedSHAKE256` and `HASH_ALG_TO_STRENGTH` stay in keyutils (keyutils-py #24, #44) | — |
 | `primitives` | `hkdf`, `kdf2`, `kdf3`, `pbkdf2`, `hmac_digest`, `kmac`, `gmac`, `aes_kw_wrap`, `aes_kw_unwrap`, `aes_kwp_wrap`, `aes_kwp_unwrap`, `aes_cbc_encrypt`, `aes_cbc_decrypt`, `aes_cbc_encrypt_no_padding`, `aes_cbc_decrypt_no_padding`, `aes_gcm_encrypt`, `aes_gcm_decrypt` | from keyutils P `primitives` |
 | `rows` | `AlgInfo`; the row types `KdfRow`, `MacRow`, `WrapRow`, `ContentRow`, `KariRow`; the row tables and their OID indexes for KDF, MAC, key wrap, content encryption and key agreement (`KtRow` and the key-transport rows stay in `keyutils_py`) | from keyutils P `_algs` |
 | | the keyless OID tables: HMAC, KMAC, AES-GMAC, HKDF, AES-CBC, AES-GCM, key wrap, `KM_KW_ALG`, `SYMMETRIC_PROT_ALGO`, `id_alg_PWRI_KEK`, `id_KemBasedMac` | from keyutils P `oids` |
 | | `list_algorithms(kind)` for kdf, mac, wrap, content, key_agreement | from keyutils P and A `algorithms` |
 | | `list_algorithms("hash")`; MAC rows for PasswordBasedMac, DHBasedMac, KEM-based MAC; a wrap row for PWRI-KEK | new |
 | `alg_ids` | `make_alg_id`, `AlgKind` (without the key-transport family, which stays in `keyutils_py`) | from keyutils P `mechanisms` |
-| | `prepare_alg_id`, `prepare_hash_alg_id`, `prepare_mgf1_alg_id` (`decode_alg_id_parameters` and its table stay in `keyutils_py`: they read RSASSA-PSS parameters only) | from keyutils P `keyutils` |
+| | (`prepare_alg_id`, `prepare_hash_alg_id`, `prepare_mgf1_alg_id` and `decode_alg_id_parameters` stay in keyutils) | — |
 | | `prepare_pwri_kek_alg_id`, `prepare_content_alg_id` | from pkixutils PX `crypto` |
 | | `prepare_pbkdf2_alg_id`, `prepare_kdf_alg_id`, `prepare_wrap_alg_id`, `prepare_hmac_alg_id`, `prepare_kmac_alg_id`, `prepare_aes_gmac_prot_alg_id`, `prepare_pbmac1_parameters`, `prepare_password_based_mac_parameters`, `prepare_dh_based_mac_params`, `prepare_dh_based_mac_alg_id`, `prepare_kem_based_mac_alg_id` | from CMP `prepare_alg_ids.py` :131 to :555 |
 | `mechanisms` | `kdf_derive`, `compute_mac`, `verify_mac`, `mac_key_length`, `wrap_cek`, `unwrap_cek`, `wrap_key_length`, `encrypt_content`, `decrypt_content`, `Encrypted`, the limits `MIN_PBMAC1_KEY_LENGTH`, `MAX_PBMAC1_KEY_LENGTH`, `MIN_KMAC_OUTPUT_BITS`, `MAX_PBKDF2_WORK`, `MAX_PBKDF2_ITERATIONS` | from keyutils P `mechanisms` |
@@ -301,11 +294,10 @@ pkixutils **PX** = `csr-negative` c2f00b4; pkixca 27a6051; x509-fuzzing `main` 3
 | `pkix_macs` | PasswordBasedMac, DHBasedMac and PWRI-KEK (reached through `compute_mac`, `verify_mac`, `wrap_cek`, `unwrap_cek`); `MIN_PBM_ITERATIONS`, `MAX_PBM_ITERATIONS` | from pkixutils PX `crypto` |
 | | `compute_kem_based_mac_from_alg_id`, `prepare_kem_other_info` | from CMP `protectionutils.py` :2108, :2208 |
 | `kek` | the CMS key-encryption-key derivation from a shared secret: `ecc_cms_shared_info` (lifted out of A `_kari.py`), the KARI X9.63 KDF with the hash of the key-agreement row, `MAX_UKM_LENGTH`, `CMSORIforKEMOtherInfo` with its kekLength bound, the KEMRI `kdf_derive` step | from keyutils A `mechanisms`, `_kari` |
-| `asn1utils` (additions) | `is_algorithm_identifier`, the NULL-parameter check, `b64u_encode`, `b64u_decode`, `int_to_b64u`, `b64u_to_int` | from keyutils A, P, JOSE branch |
-| `hashes` (addition) | the hash-name check of the signature code (`_registry_hash_name`) | from keyutils A `compute` |
+| `asn1utils` | `is_algorithm_identifier`, the NULL-parameter check, `b64u_encode`, `b64u_decode`, `int_to_b64u`, `b64u_to_int` | from keyutils A, P, JOSE branch |
 | `profile` | `Profile`, `ALL`, `LWCMP`, `LWCMP_PQC` | new |
 | `primitives` (addition) | `random_bytes` | from pkixutils PX `crypto` |
-| `keyops` (the only module that imports `keyutils_py`; not imported by the package itself) | `sign_with_alg_id`, `verify_signature_with_alg_id`, `check_signature_alg_id_matches_spki`, `prepare_sig_alg_id`, `get_sig_alg_info`, `compute_hash_from_alg_id`, `get_hash_from_oid` (knows the pre-hash signature OIDs), `is_hash_ml_dsa`, `cms_digest_algs`, `load_public_key`, `load_private_key`, `generate_key`, `public_key_to_spki`, `get_key_name`, `is_public_key_algorithm`, `derive_shared_secret` | from pkixutils PX `crypto` |
+| `keyops` (glue and re-exports of key operations) | `sign_with_alg_id`, `verify_signature_with_alg_id`, `check_signature_alg_id_matches_spki`, `prepare_sig_alg_id`, `get_sig_alg_info`, `compute_hash_from_alg_id`, `get_hash_from_oid` (knows the pre-hash signature OIDs), `is_hash_ml_dsa`, `cms_digest_algs`, `load_public_key`, `load_private_key`, `generate_key`, `public_key_to_spki`, `get_key_name`, `is_public_key_algorithm`, `derive_shared_secret` | from pkixutils PX `crypto` |
 | | re-exports the ports need: `encrypt_data_with_public_key_alg_id`, `decrypt_data_with_public_key_alg_id` (KTRI), `kem_alg_id`. Glue: `kari_derive_kek`, `kemri_encaps_kek`, `kemri_decaps_kek` (KARI, KEMRI), the KEM-based MAC and DHBasedMac with keys; `prepare_one_asymmetric_key` (for `cms`); a stateful-signature key check (for pkixca); `require_key(key_or_spki, profile)`; the key type aliases and key errors, re-exported for annotations | new, each a thin call of `keyutils_py` |
 
 Notes on the ports:
@@ -335,23 +327,12 @@ those six; key_transport and key_agreement empty; hash, wrap and content as `LWC
 (the KEM-based MAC derives its key from a KEM secret, for which PBKDF2 does not fit); mac = `LWCMP` plus the
 KEM-based MAC.
 
-**The cuts in keyutils that make `cryptoutils_py` importable without keys** (at P):
-1. `mechanisms.py:71` imports the constant `MAX_PBKDF2_ITERATIONS` from `keys/`; the constant moves down.
-2. `oids.py:301-314` `get_hash_from_oid`: the plain-hash lines move down; the ML-DSA and SLH-DSA pre-hash lines
-   stay as a keyutils wrapper of the same name.
-3. `algorithms.py:15` `list_algorithms`: the "sig" branch stays in keyutils; the other kinds move down.
-4. `_algs.py`: everything moves except `KtRow` and the key-transport rows, which stay with the RSA key operation
-   (your decision of 2026-11-30); `mechanisms.py` keeps no key-transport builder.
-6. `mechanisms.py:72` imports private hash helpers from `oids.py`; they move with the hash registry.
-5. `security.py:38` `HASH_ALG_TO_STRENGTH` is lifted out of a module that imports key classes.
-
-Three duplicate hash tables disappear (`primitives.py:44`, `mechanisms.py:105`, `keyutils.py:354`).
-
-**Key classes that still call the `cryptography` library directly** (until these go through `primitives`, a
-new KDF or hash can also touch `keyutils_py`): `keys/kem_mechanism.py` (own KDF3 :42, HKDF :194, OAEP :319),
-`keys/composite_kem.py:113`, `keys/xwing.py:222`, `keys/chempat_key.py:150`, `keys/composite_sig.py:48`,
-`keys/trad_keys.py:31`, `keys/key_pyasn1_utils.py:107` and `keys/serialize_utils.py:73` (PBKDF2), and the hash
-chain in `fips/_fips_utils.py:15`.
+**What keyutils-py keeps** (it cannot import cryptoutils-py): the hash registry with its functions, the hash
+and MGF1 AlgorithmIdentifier builders, the DER helpers, the base exceptions, `MAX_PBKDF2_ITERATIONS`, the KDFs
+inside key algorithms (X-Wing, composite KEM, Chempat, DHKEM, RSA-KEM's KDF3, the composite-signature pre-hash)
+and the key-file encryption. Their parallel hash tables collapse into the one registry (keyutils-py #44, #45).
+Everything else of the keyless layer on the keyutils-py branches moves to cryptoutils-py and never lands in
+keyutils-py (keyutils-py #49).
 
 **CMP functions that need no port, because the shared name already does the job:**
 
@@ -403,8 +384,8 @@ chain in `fips/_fips_utils.py:15`.
 | `jwt` | `JWK`, `key_to_jwk`, `key_from_jwk`, `jwk_thumbprint` (the JWS/JWT token format goes to the ACME suite, the base64url helpers to `cryptoutils_py`) | has on the JOSE branch |
 | `enums` | `KeySaveType`, `SigAlgParametersSpec` | has |
 
-Every name that leaves for `cryptoutils_py` (section 4.1) stays importable from `keyutils_py`. pkixutils and
-pkixca do not call `keyutils_py` directly; they call the wrappers in `cryptoutils_py.keyops`.
+The keyless names of the open keyutils-py branches go to cryptoutils-py and are not re-exported from `keyutils_py`
+(keyutils-py #49). pkixutils and pkixca do not call `keyutils_py` directly; they call `cryptoutils_py.keyops`.
 
 **Missing APIs** (what a consumer cannot do today without reaching into internals):
 
@@ -914,9 +895,9 @@ also needs tests against another implementation in both directions, which roughl
 
 | Step | Repo | Content | PRs |
 |---|---|---|---|
-| 0 | all | **Land what waits (your decision of 2026-11-30: nothing new is ported before this).** Commit 533edf6 is pinned by pkixutils, pkixca and the EST suite, and is on no branch any more; it needs a branch so it cannot disappear. pkixutils `csr-negative` is merged to `main` as it is. keyutils `pkix-crypto-api` is re-cut by file: its keyless files land directly in `cryptoutils_py` (step 1), the rest in `keyutils_py` (step 2). Then the pins converge. | merges |
-| 1 | keyutils-py | **`cryptoutils_py`, keyless line** (new files, off main): skeleton with exceptions, asn1utils, hashes, the boundary rule and the `sys.modules` test; primitives; rows and AlgorithmIdentifier builders; mechanisms per kind; the Profile with `LWCMP` and `LWCMP_PQC`; PasswordBasedMac, DHBasedMac and PWRI-KEK taken over from pkixutils with their tests; the KEM-based MAC and the CMP-named builders | about 16 |
-| 2 | keyutils-py | **`keyutils_py`, keyed line:** the rest of `pkix-crypto-api`; then `cryptoutils_py.keyops` with the keyed half of `pkixutils.crypto` and its tests; the KARI shared-secret and KEM-by-AlgorithmIdentifier entry points from algorithm-provider (#39); the missing APIs of section 4.2; key classes call the shared primitives; JWK from the JOSE branch | about 33 |
+| 0 | all | **Land what waits (your decision of 2026-11-30: nothing new is ported before this).** Commit 533edf6 is pinned by pkixutils, pkixca and the EST suite, and is on no branch any more; it needs a branch so it cannot disappear. pkixutils `csr-negative` is merged to `main` as it is. keyutils `pkix-crypto-api` is re-cut by file: its keyless files are copied into the new repository cryptoutils-py (step 1), the rest lands in `keyutils_py` (step 2). Then the pins converge. | merges |
+| 1 | cryptoutils-py | **The keyless line** (new repository, from the DefaultPy template): template adapted with the keyutils-py pin; exceptions and helpers; primitives; rows and AlgorithmIdentifier builders; mechanisms per kind; the Profile with `LWCMP` and `LWCMP_PQC`; PasswordBasedMac, DHBasedMac and PWRI-KEK taken over from pkixutils with their tests; the KEM-based MAC and the CMP-named builders; the CMS key-encryption-key derivation; `keyops` | about 18 |
+| 2 | keyutils-py | **`keyutils_py`, keyed line:** the rest of `pkix-crypto-api`; the KARI shared-secret and KEM-by-AlgorithmIdentifier entry points from algorithm-provider (#39); the missing APIs of section 4.2; key classes call the shared primitives; JWK from the JOSE branch | about 33 |
 | 3 | keyutils-py (pkix-devtools) | Allow-list mode for the import-boundary check; a check that pins converge; `oracles`; `lint` | about 6 |
 | 4 | pkixutils | Structure test understands packages; `crypto` becomes re-exports and the modules import `cryptoutils_py` (after steps 1 and 2); `x509` and `csr` become packages (moves only). Then the ports: asn1 helpers, x509 additions, chain and compare, crl, crmf, cms_enveloped, crmf_enveloped | about 30 |
 | 5 | pkixca | Split of `__init__`; the store with revoke, CRL and OCSP first (after crl); then `Result` with `MODIFIED` and `FAILURES`; `IssuingProfile` dataclasses, YAML loading and the command line; `validate_cert_template` (after crmf); CRL and OCSP output (after crl) | about 12 |
@@ -933,7 +914,7 @@ into tasks (one task is one pull request) and subtasks (the steps inside it).
 | Sub-plan | Repository | Scope | Depends on |
 |---|---|---|---|
 | P0 Landing | all | branch for commit 533edf6; pkixutils `csr-negative` merged to `main`; pins converge | nothing |
-| P1 Crypto and keys | keyutils-py | the re-cut of `pkix-crypto-api`: `cryptoutils_py` keyless modules and `kek`, `keyops`, `keyutils_py` with its new entry points, the missing APIs, the issue fixes of section 4.9 | P0 |
+| P1 Crypto and keys | cryptoutils-py, keyutils-py | cryptoutils-py: the keyless modules, `kek` and `keyops` (the keyed half of `pkixutils.crypto` lands in `keyops`); keyutils-py: the keyed re-cut of `pkix-crypto-api`, its new entry points, the missing APIs, the issue fixes of section 4.9 | P0 |
 | P2 Tooling | keyutils-py (pkix-devtools) | boundary check with allow-lists, pin convergence check, `oracles`, `lint` | nothing |
 | P3 Structures | pkixutils-py | structure test, `crypto` to re-exports, `x509` and `csr` as packages; the ports by slice: asn1 helpers, x509, crl, crmf, cms_enveloped, crmf_enveloped; the issue fixes of section 4.9 | P0, P1 |
 | P4 CA | pkixca-py | store with revoke, CRL, OCSP; `Result` and `MODIFIED`; Issuing Profiles, YAML, command line; CertTemplate input | P3 (crl, crmf) |
@@ -949,9 +930,10 @@ outside the implementers' worktrees, in `~/.claude/plans/pkix-layout/`, with thi
 implementation as far as it can go now, and the GitHub issues):
 
 1. Done 2026-11-30: the GitHub issues of section 6.2 exist and follow your rule; decisions are in memory.
-2. Implement the tasks of section 6.1 in the keyutils-py worktree `keyutils-py-cryptoutils` (branch
-   `cryptoutils`, off `origin/main` 2353f45), one local commit per task. Sonnet agents implement, I verify every
-   task and re-run the gates myself (gate script and the liboqs baseline of `main` exist).
+2. Implement the tasks of section 6.1 in a local clone of the new private
+   repository `Guiliano99/cryptoutils-py`, one local branch and commit per task. Sonnet agents implement, I
+   verify every task and re-run the gates myself. The keyutils-py worktree `keyutils-py-cryptoutils` made for the
+   first form of D1 is no longer needed and is removed in the final clean-up.
 3. Report after each group (A to G). Nothing is pushed and no pull request is opened without your word.
 
 The other sub-plans (P0, P2 to P6) and the layout documents are written later, when you ask for them.
@@ -962,12 +944,12 @@ The other sub-plans (P0, P2 to P6) and the layout documents are written later, w
 - One task is one commit and later one pull request, at most about 400 changed lines and 10 files, tests
   included. Generated files are separate tasks.
 - Subtasks are always the same four, so they are not repeated in the table: (1) write or bring over the test and
-  see it fail; (2) add the code; (3) make `keyutils_py` import the moved names from `cryptoutils_py`, so there is
-  one owner and every old import path keeps working; (4) run the checks.
-- **The checks of every task** (the commands of CI on `main`, extended to the new package in task A1):
-  `python -m unittest discover -s tests` · `ruff check` · `ruff format --check` · `pylint --fail-under=9.4
-  keyutils_py cryptoutils_py` · `pyright` · `reuse lint` · the isolation test of A1. A task is done when all pass
-  and the set of failing tests equals the stored liboqs baseline.
+  see it fail; (2) add the code, importing from `keyutils_py` whatever it already has instead of copying it;
+  (3) check that nothing in the task needs a change of keyutils-py (if it does, that is a keyutils-py task and
+  issue first); (4) run the checks.
+- **The checks of every task** are those of the DefaultPy template's CI (ruff, ruff format, pylint, pyright, ty,
+  codespell, REUSE, the unit tests, the dependency and security checks) with keyutils-py pinned at a fixed
+  commit. A task is done when all pass.
 - Sources: **main** = keyutils `origin/main`; **P** = keyutils `origin/pkix-crypto-api`; **A** =
   `algorithm-provider`; **PX** = pkixutils `origin/csr-negative`; **CMP** = the CMP suite. Code is copied from
   the named file and lines, not rewritten.
@@ -976,11 +958,12 @@ The other sub-plans (P0, P2 to P6) and the layout documents are written later, w
 
 | Task | Content and source | Proves it works | Size |
 |---|---|---|---|
-| A1 Package skeleton | `cryptoutils_py/__init__.py`; `pyproject.toml` lists the package; ruff, pylint, pyright, codespell, REUSE and the CI workflow cover it; `tests/cryptoutils/` | new isolation test: in a fresh interpreter, `import cryptoutils_py` leaves `keyutils_py` out of `sys.modules`; a second test reads every file of the package and fails on an import of `keyutils_py`, `oqs`, `pyhsslms`, `tinyec` or `robot`; the built wheel contains both packages | 150 |
-| A2 Exceptions | `CryptoError`, `BadAlg`, `BadAsn1Data` (main `exceptions.py`), `BadAlgParams`, `IntegrityError` (P). `keyutils_py.exceptions` imports them; `KeyUtilsError = CryptoError` | `except KeyUtilsError` still catches `BadAlg`; the classes are the same objects from both packages | 150 |
-| A3 ASN.1 helpers | `encode_to_der`, `try_decode_pyasn1`, `prepare_bit_string`, `get_asn1_bytes_value` (main `asn1utils.py`), `decode_pem_string` (main `utils.py`) | existing tests unchanged; round trip and trailing-data tests | 200 |
-| A4 Hash registry | the registry, `sha_alg_name_to_oid`, `compute_hash`, `hash_name_to_instance`, plain `get_hash_from_oid`, the SHA tables (P `oids.py:250-314`, :546-550). keyutils keeps the pre-hash wrapper | `tests/test_hash_registry.py` of P (11 tests); one published test vector per hash | 350 |
-| A5 SHAKE and strength | `FixedSHAKE128`, `FixedSHAKE256` (main `data_objects.py`), `HASH_ALG_TO_STRENGTH` (main `security.py:38`) | RSASSA-PSS-SHAKE tests of main unchanged; table test | 150 |
+| A1 Template adapted | DefaultPy template turned into `cryptoutils-py`: `src/cryptoutils_py/`, project name and version, dependencies (keyutils-py by git pin, pyasn1, pyasn1-alt-modules, cryptography, pycryptodome), the `web` extra, `main.py` and the example removed, CI and lint targets on the package, REUSE package name, README, CHANGELOG | the template's CI passes on the empty package; a test imports `keyutils_py` through the pin | 200 |
+| A2 Exceptions | `BadAlgParams`, `IntegrityError` (P), `ProfileViolation`, derived from the keyutils-py base classes | `except KeyUtilsError` catches every error of the package | 100 |
+| A3 Helpers | `is_algorithm_identifier` (A), the NULL-parameter check (P `oids.py:949`), the base64url helpers (JOSE branch) | round-trip and refusal tests | 150 |
+
+The hash registry, the DER helpers and the hash and MGF1 builders stay in keyutils-py (keyutils-py #24, #44);
+group A only imports them.
 
 **Group B: primitives** (P `primitives.py`, 254 lines; `tests/test_primitives.py`, 44 tests; the three can run side by side after A)
 
@@ -997,7 +980,7 @@ The other sub-plans (P0, P2 to P6) and the layout documents are written later, w
 | C1 Algorithm rows | `rows.py` from P `_algs.py` (244 lines, without the key-transport rows): row types, tables and indexes for KDF, MAC, wrap, content, key agreement; the keyless OID tables of P `oids.py:543-641` | `tests/test_alg_tables.py` of P (15 tests); every OID equals its pyasn1-alt-modules constant | 400 |
 | C2 `list_algorithms` | the keyless kinds, plus the new kind "hash"; `keyutils_py.algorithms` keeps "sig" and hands the rest down | one test per kind; an unknown kind raises | 150 |
 | C3 Generated table | the golden table file for the rows | generated; the test compares | generated |
-| C4 Generic builders | `prepare_alg_id`, `prepare_hash_alg_id`, `prepare_mgf1_alg_id` (P `keyutils.py:323-391`; `decode_alg_id_parameters` stays in keyutils) | DER equals OpenSSL's for SHA-256 and MGF1 | 250 |
+| C4 Content builder | `prepare_content_alg_id` (PX `crypto.py:548`, with its IV table); the generic builders `prepare_alg_id`, `prepare_hash_alg_id`, `prepare_mgf1_alg_id` stay in keyutils and are imported | DER equals OpenSSL's for AES-CBC and AES-GCM | 150 |
 | C5 `make_alg_id`, KDF and MAC families | P `mechanisms.py:618-726` | half of `tests/test_make_alg_id.py` of P | 350 |
 | C6 `make_alg_id`, wrap and content (the key-transport family moves to `keyutils_py.compute`) | P `mechanisms.py:728-749`, 783-831 | the other half of that test file | 350 |
 
@@ -1006,7 +989,7 @@ The other sub-plans (P0, P2 to P6) and the layout documents are written later, w
 | Task | Content (P `mechanisms.py`) | Proves it works | Size |
 |---|---|---|---|
 | D1 Shared checks, HKDF, KDF2, KDF3 | :110-197, :251-263, `kdf_derive` | the matching tests of `tests/test_kdf_derive.py` | 350 |
-| D2 PBKDF2 and its work limit | :204-250, :265-276, `MAX_PBKDF2_ITERATIONS` moves here (cut 1) | the PBKDF2 tests of that file | 300 |
+| D2 PBKDF2 and its work limit | :204-250, :265-276; `MAX_PBKDF2_ITERATIONS` imported from keyutils | the PBKDF2 tests of that file | 300 |
 | D3 HMAC and KMAC | :324-355, `compute_mac`, `mac_key_length` | first half of `tests/test_mac.py` | 350 |
 | D4 GMAC, PBMAC1, `verify_mac` | :357-455, SHA-1 only with `allow_sha1=True` | second half of `tests/test_mac.py`; constant-time compare | 350 |
 | D5 Key wrap | :465-525 `wrap_cek`, `unwrap_cek`, `wrap_key_length` | `tests/test_key_wrap.py` (13 tests) | 300 |
@@ -1039,30 +1022,31 @@ The other sub-plans (P0, P2 to P6) and the layout documents are written later, w
 | G1 KARI | `cryptoutils_py.kek`: `ecc_cms_shared_info` lifted out of A `_kari.py:27`, the X9.63 KDF with the hash of the key-agreement row, the bound on the user keying material | known answers from A `tests/test_kari.py`; OpenSSL decrypts an EnvelopedData whose KEK we derived (with the pkixutils slice) | 350 |
 | G2 KEMRI | `cryptoutils_py.kek`: `CMSORIforKEMOtherInfo` and its kekLength bound (A `mechanisms.py:863-914`), the KDF step | known answers from A `tests/test_kemri.py` | 300 |
 
-That is 32 tasks, about 9,100 lines with tests. A to E need nothing but keyutils `main` and the files of P; the
-source for every keyless file is your local `cms-digest-profile` (27af7d9), which already removed one upward
-import and splits the key-file encryption. PR #15 stays open; you break its key parts (DH key, DSA key and
+**Group H: keyops** (issue cryptoutils-py #12; after the keyed functions of `pkix-crypto-api` are on keyutils-py
+`main`): the glue functions and the re-exports, about 3 pull requests.
+
+That is 33 tasks, about 9,000 lines with tests. A to G need only a pinned keyutils-py commit and the files of the
+keyutils-py branches; the source for every keyless file is your local `cms-digest-profile` (27af7d9). PR #15 stays open; you break its key parts (DH key, DSA key and
 others) into isolated pull requests yourself.
 
 **What cannot be implemented yet, and why**
 
 | Not yet | Waits for |
 |---|---|
-| `cryptoutils_py.keyops` (glue and re-exports) | the keyed functions of P on `main` (`load_public_key_from_spki`, `check_consistency_sig_alg_id_and_spki`, explicit keywords of `sign_data`) and the two keyutils entry points of #39; it is the next sub-plan |
+| `cryptoutils_py.keyops` (group H) | the keyed functions of P on keyutils-py `main` (`load_public_key_from_spki`, `check_consistency_sig_alg_id_and_spki`, explicit keywords of `sign_data`) and the two keyutils entry points of #39; it is the next sub-plan |
 | removing the code from `pkixutils.crypto` | pkixutils `csr-negative` on `main`, and a keyutils commit that pkixutils can pin |
 | key classes calling the shared primitives | the keyed line of P |
 | a second implementation for the KEM-based MAC | Bouncy Castle or OpenSSL support, to be checked |
 
-### 6.2 GitHub issues on `Guiliano99/keyutils-py` (live state 2026-11-30)
+### 6.2 GitHub issues (live state 2026-11-30)
 
-Created 2026-11-30 and revised the same day after your rule.
+The cryptoutils issues were created on keyutils-py and transferred to cryptoutils-py on 2026-11-30 (old numbers
+redirect); their texts follow the dependency direction from cryptoutils-py to keyutils-py.
 
-| Package | Issues |
+| Repository | Issues |
 |---|---|
-| `cryptoutils_py` | #23 tracking (tasks A to H) · #24 hashes · #25 primitives · #26 rows · #27 alg_ids · #28 mechanisms · #29 profile · #30 PasswordBasedMac, DHBasedMac · #31 PWRI · #32 KEM-based MAC · #33 keyops · #43 PBM parameters · #44 one hash table |
-| split | #39 KARI and KEMRI (KEK derivation in `cryptoutils_py`, the key operations in `keyutils_py`, glue in `keyops`) |
-| `keyutils_py` | #34 predicates · #35 key helpers · #36 stateful signatures · #37 list_algorithms for key kinds, key_capabilities · #38 exports · #42 signature/key match · #45 key classes use the primitives · #46 to #49 clean-ups · bugs #52 (`id_it_KemCiphertextInfo` value), #53 (`BadSigAlgID` failinfo bit), #54 (legacy PEM AES key length) |
-| other | #50 push the branch that holds 533edf6 · #51 pkix-devtools import-boundary check |
+| `Guiliano99/cryptoutils-py` (private) | #3 tracking (tasks A to H) · #4 primitives · #5 rows · #6 alg_ids · #7 mechanisms · #8 profile · #9 PasswordBasedMac, DHBasedMac · #10 PWRI · #11 KEM-based MAC · #12 keyops · #13 PBM parameters · #14 CMS key-encryption-key derivation · PRs #1, #2 from Dependabot |
+| `Guiliano99/keyutils-py` (public) | #24 one hash registry · #34 predicates · #35 key helpers · #36 stateful signatures · #37 list_algorithms for key kinds, key_capabilities · #38 exports · #39 key entry points for KARI and KEMRI · #42 signature/key match · #44 one hash table · #45 key classes use the registry · #46 to #49 clean-ups (#49: keyless names go to cryptoutils-py without re-exports) · bugs #52, #53, #54 · #50 push the branch that holds 533edf6 · #51 import-boundary check |
 
 Every title starts with its target package. PR #15 (the "Release 0.1.0" branch) stays open by your decision.
 
@@ -1078,14 +1062,15 @@ Every title starts with its target package. PR #15 (the "Release 0.1.0" branch) 
   section 4 by hand, because the automatic repair step was cut off twice by the end of a session. What that
   means: the placements are checked, but section 4 as written has not had a second independent pass. The
   first task after approval repeats the coverage check on `docs/LAYOUT.md`.
-- **Corrections that came out of the checks:** a fifth cut in keyutils; two functions changed owner
+- **Corrections that came out of the checks:** two functions changed owner
   (`validate_migration_certificate_key_usage` to pkixutils, `prepare_distribution_point_name_gen_name` back to
   the CMP suite); `manipulate_first_byte` has one owner (keyutils); options that write random bytes
   are not ported.
-- **The `cryptoutils_py` skeleton:** the new test that `import cryptoutils_py` leaves `keyutils_py` out of
-  `sys.modules` (it also guards the `keyops` rule: the package itself must never import that submodule); `check-import-boundaries`; the keyutils unit tests with the failing set equal to the stored
-  liboqs baseline (`csr-gates/ku_gate.sh`); `make verify`. The pkixutils suite gates (`csr-gates/gates2.sh`,
-  OCSP and CMS suites) must give identical results, because every old import path still works.
+- **cryptoutils-py:** the CI of the DefaultPy template on every task, with keyutils-py pinned; known-answer
+  vectors and the interoperability checks named per task. **keyutils-py:** its import-boundary check forbids
+  `cryptoutils_py`, and its unit tests keep the failing set of the stored liboqs baseline. The pkixutils suite
+  gates (`csr-gates/gates2.sh`, OCSP and CMS suites) must give identical results when pkixutils switches to
+  `cryptoutils_py`.
 - **Every slice:** the CMP mock-CA baseline (250 passed, 0 failed, 5 skipped against the mock CA, and the
   verbose suites) on a CMP branch that imports the ported functions from the shared package.
 - **Before a mock server may rely on a builder or reader** (your condition of 2026-11-30 for one shared CA):
@@ -1100,7 +1085,8 @@ Every title starts with its target package. PR #15 (the "Release 0.1.0" branch) 
 
 1. **The backlog is larger than the new work looks.** About 83 PRs of existing branches come before the first
    port if they are re-cut.
-2. **No pin-level isolation yet** (section 2, limit 1).
+2. **A private repository costs deploy keys.** While cryptoutils-py is private, pkixutils, pkixca, x509verbose
+   and every suite need a deploy key for it, and the shared CI workflow needs a third key slot.
 3. **New code under a port rule.** The CMP suite has no pyasn1 CRL builder and no proof-of-possession verifier
    that works without a PKIMessage. `build_crl` and a CertReqMsg-level POP verifier are new code and are marked
    so in section 4.
@@ -1115,11 +1101,9 @@ Every title starts with its target package. PR #15 (the "Release 0.1.0" branch) 
 8. **Two copies for longer.** Hybrid code and the dotted-path readers stay in the CMP suite, so the suite keeps
    importing a mix of shared and local code until a second consumer appears.
 9. **Stateful signature state** in the CA needs two functions keyutils does not have yet (section 4.2).
-10. **Not checked (no network):** nothing in this plan depends on how uv resolves a second distribution,
-    because D1 avoids one.
-11. **Two packages that depend on each other.** `keyutils_py` imports the keyless modules of `cryptoutils_py`,
-    and `cryptoutils_py.keyops` imports `keyutils_py`. It works only while the package's `__init__` leaves
-    `keyops` alone; one careless import there breaks every consumer at import time. The test and the boundary
-    rule of D1 exist for this.
+10. **Git pins between private and public repositories:** cryptoutils-py pins keyutils-py over https (public, no
+    key); everything above cryptoutils-py pins it over ssh with a deploy key while it is private.
+11. **keyutils-py keeps some keyless code** (the hash registry and what key operations need), so "a new hash
+    touches only cryptoutils-py" does not hold; a new hash goes into keyutils-py first.
 12. **Same function names in two libraries.** `keyops` and `keyutils_py` both export `sign_with_alg_id`,
     `generate_key` and others. A Robot suite must load one of them for such a name, never both.
