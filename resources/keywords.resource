@@ -1413,6 +1413,12 @@ PKIStatus Must Be
         Fail   The PKIStatus is not as expected. Expected: `${status}`, Got: `${pki_status}`
     END
 
+Enrollment Status Must Be Successful
+    [Documentation]    Asserts that the enrollment response status is `accepted` or `grantedWithMods`.
+    ...    Checks only the status of the response entry at `index` (default: `0`).
+    [Arguments]    ${pki_message}    ${index}=0
+    PKIStatus Must Be    ${pki_message}    accepted,grantedWithMods    index=${index}
+
 Exchange Migration PKIMessage
     [Documentation]    Exchange a PKIMessage with the Mock CA
     [Arguments]    ${ir}    ${ca_base_url}=${CA_BASE_URL}    ${suffix}=${NONE}
