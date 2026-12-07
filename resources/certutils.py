@@ -699,7 +699,8 @@ def must_not_contain_key_usage(  # noqa D417 undocumented-param
         logging.info("KeyUsage extension was not present")
         return
 
-    if _validate_key_usage(expected_usage=key_usages, given_usage=usage, same_vals=False):
+    # Non-exclusive check of a comma-separated list is True if any listed bit is set.
+    if asn1utils.is_bit_set(usage, key_usages, exclusive=False):
         names = asn1utils.get_set_bitstring_names(usage)
         raise BadKeyUsage(f"KeyUsage Extension was expected to not contain: {key_usages}, but is {names}")
 
