@@ -10,9 +10,20 @@ from pyasn1_alt_modules import rfc5958
 
 from pq_logic.combined_factory import CombinedKeyFactory
 from pq_logic.keys.kem_keys import FrodoKEMPrivateKey, FrodoKEMPublicKey
+from resources.keyutils import load_private_key_from_file
 
 class TestFrodoKEMKeyGen(unittest.TestCase):
 
+    def test_load_frodokem_key_files(self):
+        """
+        GIVEN the FrodoKEM key files in `data/keys`, which the certificate generators load.
+        WHEN they are loaded.
+        THEN each key has the name of its file.
+        """
+        for name in ["frodokem-976-aes", "frodokem-976-shake", "frodokem-1344-aes", "frodokem-1344-shake"]:
+            with self.subTest(name=name):
+                key = load_private_key_from_file(f"data/keys/private-key-{name}-raw.pem")
+                self.assertEqual(key.name, name)
 
     def test_load_from_seed_asym_one_frodokem(self):
         """
