@@ -13,8 +13,17 @@ class TestFrodoKEM(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.frodokem_names = ["frodokem-640-aes", "frodokem-976-aes", "frodokem-1344-aes",
-                              "frodokem-640-shake", "frodokem-976-shake", "frodokem-1344-shake"]
+        cls.frodokem_names = ["frodokem-976-aes", "frodokem-1344-aes", "frodokem-976-shake", "frodokem-1344-shake"]
+
+    def test_frodokem_640_is_rejected(self):
+        """
+        GIVEN the FrodoKEM-640 names, which draft-ietf-lamps-frodokem-certificates-00 does not define.
+        WHEN a key is generated for them.
+        THEN a `ValueError` is raised.
+        """
+        for name in ["frodokem-640-aes", "frodokem-640-shake"]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                generate_key(name)
 
     def test_frodokem_pos(self):
         """
@@ -22,7 +31,7 @@ class TestFrodoKEM(unittest.TestCase):
         WHEN encaps and decaps are called.
         THEN the shared secret should be equal.
         """
-        key1: FrodoKEMPrivateKey = generate_key("frodokem-640-aes")
+        key1: FrodoKEMPrivateKey = generate_key("frodokem-976-shake")
 
         ss_1, ct = key1.public_key().encaps()
         ss_2 = key1.decaps(ct)
@@ -35,7 +44,7 @@ class TestFrodoKEM(unittest.TestCase):
         WHEN encaps and decaps are called and the ciphertext is manipulated,
         THEN should the shared secret not be equal.
         """
-        key: FrodoKEMPrivateKey = generate_key("frodokem-640-aes")
+        key: FrodoKEMPrivateKey = generate_key("frodokem-976-shake")
 
         ss_1, ct = key.public_key().encaps()
         ct_modified = manipulate_first_byte(ct)

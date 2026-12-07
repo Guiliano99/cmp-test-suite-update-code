@@ -78,18 +78,8 @@ MCELIECE_NAME_2_OID = {
     "mceliece-8192128": univ.ObjectIdentifier(f"{id_mceliece}.5"),
 }
 
-id_frodokem = f"{id_kem_test_suite}.3"
+# The FrodoKEM OIDs (draft-ietf-lamps-frodokem-certificates-00) are in `keyutils_py.oids`.
 
-FRODOKEM_NAME_2_OID = {
-    "frodokem-640-aes": univ.ObjectIdentifier(f"{id_frodokem}.1"),
-    "frodokem-640-shake": univ.ObjectIdentifier(f"{id_frodokem}.2"),
-    "frodokem-976-aes": univ.ObjectIdentifier(f"{id_frodokem}.3"),
-    "frodokem-976-shake": univ.ObjectIdentifier(f"{id_frodokem}.4"),
-    "frodokem-1344-aes": univ.ObjectIdentifier(f"{id_frodokem}.5"),
-    "frodokem-1344-shake": univ.ObjectIdentifier(f"{id_frodokem}.6"),
-}
-
-FRODOKEM_OID_2_NAME = {y: x for x, y in FRODOKEM_NAME_2_OID.items()}
 MCELIECE_OID_2_NAME = {y: x for x, y in MCELIECE_NAME_2_OID.items()}
 
 id_it_KemCiphertextInfo = rfc9480.id_it + (9999,)
@@ -258,8 +248,6 @@ id_chempat_brainpool_p384_ml_kem_1024 = univ.ObjectIdentifier(f"{id_Chempat}.17"
 # newly added in version 03, just specifies FrodoKEM and not aes or shake.
 id_chempat_x25519_frodokem_aes_976 = univ.ObjectIdentifier(f"{id_Chempat}.18")
 id_chempat_x25519_frodokem_shake_976 = univ.ObjectIdentifier(f"{id_Chempat}.19")
-id_chempat_brainpoolP256_frodokem_aes_640 = univ.ObjectIdentifier(f"{id_Chempat}.20")
-id_chempat_brainpoolP256_frodokem_shake_640 = univ.ObjectIdentifier(f"{id_Chempat}.21")
 id_chempat_brainpoolP384_frodokem_aes_976 = univ.ObjectIdentifier(f"{id_Chempat}.22")
 id_chempat_brainpoolP384_frodokem_shake_976 = univ.ObjectIdentifier(f"{id_Chempat}.23")
 id_chempat_brainpoolP512_frodokem_aes_1344 = univ.ObjectIdentifier(f"{id_Chempat}.24")
@@ -289,8 +277,6 @@ CHEMPAT_OID_2_NAME = {
     id_chempat_brainpool_p384_ml_kem_1024: "chempat-ml-kem-1024-ecdh-brainpoolP384r1",
     id_chempat_x25519_frodokem_aes_976: "chempat-frodokem-976-aes-x25519",
     id_chempat_x25519_frodokem_shake_976: "chempat-frodokem-976-shake-x25519",
-    id_chempat_brainpoolP256_frodokem_aes_640: "chempat-frodokem-640-aes-ecdh-brainpoolP256r1",
-    id_chempat_brainpoolP256_frodokem_shake_640: "chempat-frodokem-640-shake-ecdh-brainpoolP256r1",
     id_chempat_brainpoolP384_frodokem_aes_976: "chempat-frodokem-976-aes-ecdh-brainpoolP384r1",
     id_chempat_brainpoolP384_frodokem_shake_976: "chempat-frodokem-976-shake-ecdh-brainpoolP384r1",
     id_chempat_brainpoolP512_frodokem_aes_1344: "chempat-frodokem-1344-aes-ecdh-brainpoolP512r1",

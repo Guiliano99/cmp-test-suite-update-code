@@ -262,8 +262,7 @@ def generate_key(algorithm: str = "rsa", **params) -> PrivateKey:  # noqa: D417 
         - "ml-kem-512", "ml-kem-768", "ml-kem-1024"
         - "sntrup761"
         - "mceliece-348864", "mceliece-460896", "mceliece-6688128", "mceliece-6960119"
-        - "frdokem-640-aes", "frodokem-640-shake", "frodokem-976-aes",
-        "frodokem-976-shake", "frodokem-1344-aes", "frodokem-1344-shake"
+        - "frodokem-976-aes", "frodokem-976-shake", "frodokem-1344-aes", "frodokem-1344-shake"
 
     Hybrid algorithms:
     ------------------

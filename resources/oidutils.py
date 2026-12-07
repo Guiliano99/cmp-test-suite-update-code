@@ -8,6 +8,7 @@ from typing import Dict
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from keyutils_py.oids import FRODOKEM_NAME_2_OID
 from pkilint.itu.x520_name import (
     X520BusinessCategory,
     X520OrganizationIdentifier,
@@ -45,7 +46,6 @@ from pq_logic.tmp_oids import (
     COMPOSITE_KEM_OID_2_NAME,
     COMPOSITE_SIG_OID_TO_NAME,
     FALCON_NAME_2_OID,
-    FRODOKEM_NAME_2_OID,
     MCELIECE_NAME_2_OID,
     id_ce_deltaCertificateDescriptor,
     id_relatedCert,
