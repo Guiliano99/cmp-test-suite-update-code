@@ -15,7 +15,6 @@ dependencies = [
     "robotframework-requests==0.9.7",
     "pycryptodome==4.7.0",
     "tinyec==0.4.0",
-    "bitstring==5.0.0",
     # pyhsslms 2.0.1 raises ValueError for a malformed HSS public key and for a signature with more than 8 levels;
     # HSSPublicKey.from_public_bytes and two 9-level unit tests do not handle that yet, so it stays at 2.0.0.
     "pyhsslms==2.0.0",

@@ -26,8 +26,9 @@ import logging
 import os
 from typing import Tuple
 
+from keyutils_py.fips.frodokem import FrodoKEM
+
 from pq_logic.fips.fips203 import ML_KEM
-from pq_logic.fips.frodokem import FrodoKEM
 from pq_logic.keys.abstract_pq import PQKEMPrivateKey, PQKEMPublicKey
 from resources.exceptions import InvalidKeyData
 
