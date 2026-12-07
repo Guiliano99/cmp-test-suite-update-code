@@ -91,6 +91,105 @@ class TestMustNotContainKeyUsage(unittest.TestCase):
                 with self.assertRaises(BadKeyUsage):
                     must_not_contain_key_usage(cert=cert, key_usages=self.FORBIDDEN)
 
+    def test_rejects_forbidden_usage_among_other_usages(self):
+        """
+        GIVEN a certificate with "digitalSignature", "keyEncipherment" and "keyAgreement"
+        WHEN must_not_contain_key_usage forbids "digitalSignature, keyEncipherment"
+        THEN BadKeyUsage is raised, although the certificate holds more than the forbidden usages
+        """
+        cert, _ = build_certificate(key_usage="digitalSignature, keyEncipherment, keyAgreement")
+        with self.assertRaises(BadKeyUsage):
+            must_not_contain_key_usage(cert=cert, key_usages=self.FORBIDDEN)
+
+    def test_rejects_single_forbidden_usage_among_other_usages(self):
+        """
+        GIVEN a certificate with "digitalSignature" and "keyEncipherment"
+        WHEN must_not_contain_key_usage forbids only "keyEncipherment", as the Robot keywords do
+        THEN BadKeyUsage is raised
+        """
+        cert, _ = build_certificate(key_usage="digitalSignature, keyEncipherment")
+        with self.assertRaises(BadKeyUsage):
+            must_not_contain_key_usage(cert=cert, key_usages="keyEncipherment")
+
+    def test_accepts_single_forbidden_usage_that_is_not_set(self):
+        """
+        GIVEN a certificate with only "digitalSignature"
+        WHEN must_not_contain_key_usage forbids only "keyEncipherment", as the Robot keywords do
+        THEN no exception is raised
+        """
+        cert, _ = build_certificate(key_usage="digitalSignature")
+        must_not_contain_key_usage(cert=cert, key_usages="keyEncipherment")
+
+    def test_ignores_order_and_spacing_of_forbidden_usages(self):
+        """
+        GIVEN a certificate with only "digitalSignature"
+        WHEN the forbidden usages name "keyEncipherment" first, or have no or extra spaces around the comma
+        THEN BadKeyUsage is raised for each spelling
+        """
+        cert, _ = build_certificate(key_usage="digitalSignature")
+        for key_usages in [
+            "keyEncipherment, digitalSignature",
+            "digitalSignature,keyEncipherment",
+            " digitalSignature ,  keyEncipherment ",
+        ]:
+            with self.subTest(key_usages=key_usages):
+                with self.assertRaises(BadKeyUsage):
+                    must_not_contain_key_usage(cert=cert, key_usages=key_usages)
+
+    def test_accepts_forbidden_usage_beyond_the_encoded_bits(self):
+        """
+        GIVEN a certificate with only "digitalSignature", whose KeyUsage BIT STRING ends after bit 0
+        WHEN must_not_contain_key_usage forbids "decipherOnly" (bit 8), alone or next to "keyEncipherment"
+        THEN no exception is raised, as neither forbidden bit is set
+        """
+        cert, _ = build_certificate(key_usage="digitalSignature")
+        for key_usages in ["decipherOnly", "keyEncipherment, decipherOnly"]:
+            with self.subTest(key_usages=key_usages):
+                must_not_contain_key_usage(cert=cert, key_usages=key_usages)
+
+    def test_rejects_forbidden_usage_that_is_the_last_encoded_bit(self):
+        """
+        GIVEN a certificate with only "decipherOnly" (bit 8), the last bit of the KeyUsage BIT STRING
+        WHEN must_not_contain_key_usage forbids "digitalSignature" and "decipherOnly" in either order
+        THEN BadKeyUsage is raised
+        """
+        cert, _ = build_certificate(key_usage="decipherOnly")
+        for key_usages in ["digitalSignature, decipherOnly", "decipherOnly, digitalSignature"]:
+            with self.subTest(key_usages=key_usages):
+                with self.assertRaises(BadKeyUsage):
+                    must_not_contain_key_usage(cert=cert, key_usages=key_usages)
+
+    def test_accepts_cert_without_key_usage_extension(self):
+        """
+        GIVEN a certificate without a KeyUsage extension
+        WHEN must_not_contain_key_usage forbids "digitalSignature, keyEncipherment"
+        THEN no exception is raised, as must_be_present is not set
+        """
+        cert, _ = build_certificate(key_usage=None)
+        must_not_contain_key_usage(cert=cert, key_usages=self.FORBIDDEN)
+
+    def test_rejects_cert_without_key_usage_extension_if_it_must_be_present(self):
+        """
+        GIVEN a certificate without a KeyUsage extension
+        WHEN must_not_contain_key_usage is called with must_be_present=True
+        THEN BadKeyUsage is raised
+        """
+        cert, _ = build_certificate(key_usage=None)
+        with self.assertRaises(BadKeyUsage):
+            must_not_contain_key_usage(cert=cert, key_usages=self.FORBIDDEN, must_be_present=True)
+
+    def test_unknown_usage_name_is_an_error(self):
+        """
+        GIVEN a certificate with "digitalSignature"
+        WHEN the forbidden usages hold an unknown name, a valid name next to an unknown one, or a wrong-case name
+        THEN ValueError is raised for each, so a typo can never be accepted as "not forbidden"
+        """
+        cert, _ = build_certificate(key_usage="digitalSignature")
+        for key_usages in ["bogus", "digitalSignature, bogus", "digitalsignature"]:
+            with self.subTest(key_usages=key_usages):
+                with self.assertRaises(ValueError):
+                    must_not_contain_key_usage(cert=cert, key_usages=key_usages)
+
 
 if __name__ == "__main__":
     unittest.main()
