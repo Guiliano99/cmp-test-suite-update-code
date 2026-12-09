@@ -2211,6 +2211,18 @@ def prepare_ca_body(
     return body
 
 
+def _is_disregarded_first_msg_recip_nonce(request: PKIMessageTMP) -> bool:
+    """Check if the request's `recipNonce` is one the active profile tells the recipient to disregard.
+
+    TS 33.310 has the sender set the `recipNonce` of a transaction's first message to zero, and the recipient
+    disregards it. Such a value must not become the `senderNonce` of the response. Only `certConf` and `pollReq`
+    continue a transaction, every other request starts one.
+    """
+    if get_active_profile().rejects_first_msg_recip_nonce:
+        return False
+    return request["body"].getName() not in {"certConf", "pollReq"}
+
+
 @not_keyword
 def set_ca_header_fields(request: PKIMessageTMP, kwargs: dict) -> dict:
     """Set header fields for a new PKIMessage, by extracting them from the request.
@@ -2228,7 +2240,8 @@ def set_ca_header_fields(request: PKIMessageTMP, kwargs: dict) -> dict:
         logging.debug("No `senderKID` value set in the request header.")
 
     kwargs["recip_nonce"] = kwargs.get("recip_nonce") or request["header"]["senderNonce"].asOctets()
-    if request["header"]["recipNonce"].isValue and kwargs.get("use_fresh_nonce", True):
+    reuse_recip_nonce = request["header"]["recipNonce"].isValue and kwargs.get("use_fresh_nonce", True)
+    if reuse_recip_nonce and not _is_disregarded_first_msg_recip_nonce(request):
         alt_nonce = request["header"]["recipNonce"].asOctets()
     else:
         alt_nonce = os.urandom(get_active_profile().nonce_size)

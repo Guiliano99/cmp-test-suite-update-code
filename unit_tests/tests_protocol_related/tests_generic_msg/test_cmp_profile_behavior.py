@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from resources import ca_ra_utils, checkutils, cmputils, profile_config
 from resources.certbuildutils import build_csr
-from resources.exceptions import BadRequest, BadSenderNonce
+from resources.exceptions import BadRecipientNonce, BadRequest, BadSenderNonce
 from resources.general_msg_utils import build_cmp_general_message
 from resources.keyutils import generate_key
 
@@ -80,6 +80,27 @@ class TestCMPProfileBehavior(unittest.TestCase):
                     self.assertIsNone(recip_nonce_of(build(exclude_fields="recipNonce")))
         with zero_first_recip_nonce():
             self.assertIsNone(recip_nonce_of(cmputils.prepare_pki_message()))
+
+    def test_recipient_disregards_the_first_message_recip_nonce(self):
+        """Check how a CA treats the recipNonce of a first message.
+
+        GIVEN a first request with a recipNonce, and the default rule (absent) and the zero rule.
+        WHEN the request validator and the response header builder process it.
+        THEN absent rejects it, zero accepts any value and never reuses it as the response's senderNonce,
+        and a follow-up that carries the CA's own nonce keeps being echoed.
+        """
+        request = build_cmp_general_message(add_messages="get_cert_template", recip_nonce=b"r" * 16)
+        with self.assertRaises(BadRecipientNonce):
+            checkutils.validate_request_message_nonces_and_tx_id(request)
+        self.assertEqual(ca_ra_utils.set_ca_header_fields(request, {})["sender_nonce"], b"r" * 16)
+        with zero_first_recip_nonce():
+            checkutils.validate_request_message_nonces_and_tx_id(request)
+            fields = ca_ra_utils.set_ca_header_fields(request, {})
+            self.assertNotEqual(fields["sender_nonce"], b"r" * 16)
+            self.assertEqual(len(fields["sender_nonce"]), 16)
+            self.assertEqual(fields["recip_nonce"], request["header"]["senderNonce"].asOctets())
+            poll = cmputils.build_polling_request("CN=Hans", "CN=CA", recip_nonce=b"c" * 16)
+            self.assertEqual(ca_ra_utils.set_ca_header_fields(poll, {})["sender_nonce"], b"c" * 16)
 
     def test_nested_patch_uses_both_selected_sizes(self):
         """GIVEN a nested request that needs fresh outer fields.

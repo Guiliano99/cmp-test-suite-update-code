@@ -2357,7 +2357,8 @@ def validate_request_message_nonces_and_tx_id(  # noqa D417 undocumented-param
 ) -> None:
     """Validate the nonces and the `transactionID` of a `PKIMessage` send by a Client.
 
-    The `transactionID` and `senderNonce` must be set, and the `recipNonce` must not be set.
+    The `transactionID` and `senderNonce` must be set, and the `recipNonce` must not be set, unless the
+    profile's `first_msg_recip_nonce` is `zero`: the recipient then disregards that value (TS 33.310).
     The `transactionID` and `senderNonce` lengths must match the selected CMP profile.
 
     Arguments:
@@ -2368,7 +2369,7 @@ def validate_request_message_nonces_and_tx_id(  # noqa D417 undocumented-param
     Raises:
     ------
         - `BadSenderNonce`: If the `senderNonce` is not set or not 16 bytes long.
-        - `BadRecipientNonce`: If the `recipNonce` is set.
+        - `BadRecipientNonce`: If the `recipNonce` is set and the profile does not disregard it.
         - `BadDataFormat`: If the `transactionID` is not set.
         - `BadRequest`: If the `transactionID` is not 16 bytes long.
 
@@ -2392,10 +2393,10 @@ def validate_request_message_nonces_and_tx_id(  # noqa D417 undocumented-param
     if not request["header"]["transactionID"].isValue:
         raise BadDataFormat("The transaction ID was not set.")
     tx_id = request["header"]["transactionID"].asOctets()
-    if request["header"]["recipNonce"].isValue:
+    profile = get_active_profile()
+    if request["header"]["recipNonce"].isValue and profile.rejects_first_msg_recip_nonce:
         raise BadRecipientNonce("The recipient nonce was set.")
 
-    profile = get_active_profile()
     if not profile.allows_tx_id_length(len(tx_id)):
         raise BadRequest(f"The transaction ID was not {profile.tx_id_rule} long.")
     if not profile.allows_nonce_length(len(sender_nonce)):
