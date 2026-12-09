@@ -99,8 +99,9 @@ in the file) and select it with `--profile custom`, or with `CMP_PROFILE_FILE` a
 `--profile-file` as above. In a container, mount an edited copy and pass `--profile-file`.
 
 A profile file contains one `CMP_PROFILE_SETTINGS` mapping. `nonce_size` and
-`tx_id_size` are generation sizes in **bytes**. `max_nonce_size` optionally caps
-accepted nonce lengths; `min_nonce_sec` is a size in bytes, unlike the public
+`tx_id_size` are generation sizes in **bytes**. Received transactionIDs must have
+exactly `tx_id_size` bytes, or at least `min_tx_id_size` bytes if that is set.
+`max_nonce_size` optionally caps accepted nonce lengths; `min_nonce_sec` is a size in bytes, unlike the public
 `nonce_sec` validator argument, which stays in **bits**. `lightweight` and
 `enforce_rfc9481` select existing behavior; `null` leaves it unchanged. The
 on-wire `certProfile` in `generalInfo` is a separate certificate request choice,

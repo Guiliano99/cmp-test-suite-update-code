@@ -67,14 +67,37 @@ class TestCMPProfileConfig(unittest.TestCase):
         THEN it carries its preset name and the header sizes in bytes of that specification.
         """
         # RFC 9810 and RFC 4210 (typically 128 bits), RFC 9483 (exactly 128 bits), TS 33.310 (RFC 4210 sizes).
-        expected = {"cmp": (16, 16, None), "lwcmp": (16, 16, 16), "gppcmp": (16, 16, None), "custom": (16, 16, None)}
+        # Sizes are (nonce_size, tx_id_size, max_nonce_size, min_tx_id_size). TS 33.310 asks for at least 8 bytes.
+        expected = {
+            "cmp": (16, 16, None, None),
+            "lwcmp": (16, 16, 16, None),
+            "gppcmp": (16, 16, None, 8),
+            "custom": (16, 16, None, None),
+        }
         self.assertEqual(set(profile_config.PROFILES), set(expected))
         for name, sizes in expected.items():
             with self.subTest(profile=name):
                 profile = profile_config.load_cmp_profile(profile_config.PROFILES[name])
-                self.assertEqual(
-                    (profile.name, profile.nonce_size, profile.tx_id_size, profile.max_nonce_size), (name, *sizes)
-                )
+                found = (profile.nonce_size, profile.tx_id_size, profile.max_nonce_size, profile.min_tx_id_size)
+                self.assertEqual((profile.name, *found), (name, *sizes))
+
+    def test_transaction_id_length_rule(self):
+        """Check which transactionID lengths a profile accepts.
+
+        GIVEN a profile without and with a minimum transactionID size.
+        WHEN lengths are checked and inconsistent minimums are configured.
+        THEN the default is an exact match, a minimum accepts longer IDs, and a bad minimum is rejected.
+        """
+        exact = profile_config.CMPProfile(name="exact", nonce_size=16, tx_id_size=16)
+        self.assertEqual([exact.allows_tx_id_length(size) for size in (15, 16, 17)], [False, True, False])
+        self.assertEqual(exact.tx_id_rule, "16 bytes")
+        at_least = profile_config.CMPProfile(name="at-least", nonce_size=16, tx_id_size=16, min_tx_id_size=8)
+        self.assertEqual([at_least.allows_tx_id_length(size) for size in (7, 8, 64)], [False, True, True])
+        self.assertEqual(at_least.tx_id_rule, "at least 8 bytes")
+        with self.assertRaisesRegex(ValueError, "min_tx_id_size"):
+            profile_config.CMPProfile(name="bad", nonce_size=16, tx_id_size=16, min_tx_id_size=17)
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            profile_config.CMPProfile(name="bad", nonce_size=16, tx_id_size=16, min_tx_id_size=0)
 
     def test_robot_native_file_and_policy_match_python(self):
         """GIVEN an explicit YAML file whose path contains a space.

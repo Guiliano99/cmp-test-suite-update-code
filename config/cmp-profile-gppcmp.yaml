@@ -3,11 +3,12 @@
 # Header sizes of 3GPP TS 33.310 v19.5.0, clauses 9.5.3 (base station) and 10.3.1.3 (NF).
 # Only the sizes are applied; the other TS 33.310 rules are not checked by this preset.
 # senderNonce/recipNonce: "as recommended in [4]" (RFC 4210) is 128 bits.
-# transactionID: "at least 8 bytes"; 16 bytes follows the RFC 4210 recommendation that
-# the specification says to follow. The suite compares received IDs with this size exactly.
+# transactionID: "at least 8 bytes", following the RFC 4210 recommendation of 128 bits:
+# 16 bytes are generated, and any received ID of at least 8 bytes is accepted.
 CMP_PROFILE_SETTINGS:
   name: gppcmp
   nonce_size: 16
   tx_id_size: 16
+  min_tx_id_size: 8
   min_nonce_sec: 16
   max_nonce_size: null

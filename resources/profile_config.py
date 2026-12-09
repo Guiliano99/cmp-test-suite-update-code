@@ -28,6 +28,8 @@ class CMPProfile:
     the inclusive range ``nonce_size`` to ``max_nonce_size`` if a maximum is set.
     Response minimum-length checks keep accepting longer nonces unless an upper
     bound is configured. A null policy flag preserves the consumer's defaults.
+    ``tx_id_size`` is the generated transactionID length; received IDs must match it
+    exactly, unless ``min_tx_id_size`` is set, which accepts any length of at least that.
     """
 
     name: str
@@ -35,6 +37,7 @@ class CMPProfile:
     tx_id_size: int
     max_nonce_size: int | None = None
     min_nonce_sec: int | None = None
+    min_tx_id_size: int | None = None
     datatracker_url: str | None = None
     lightweight: bool | None = None
     enforce_rfc9481: bool | None = None
@@ -45,9 +48,9 @@ class CMPProfile:
             raise ValueError("name must be a non-empty string")
         if self.datatracker_url is not None and not isinstance(self.datatracker_url, str):
             raise ValueError("datatracker_url must be a string or null")
-        for field in ("nonce_size", "tx_id_size", "max_nonce_size", "min_nonce_sec"):
+        for field in ("nonce_size", "tx_id_size", "max_nonce_size", "min_nonce_sec", "min_tx_id_size"):
             value = getattr(self, field)
-            if value is None and field in ("max_nonce_size", "min_nonce_sec"):
+            if value is None and field in ("max_nonce_size", "min_nonce_sec", "min_tx_id_size"):
                 continue
             if type(value) is not int or value < 1:
                 raise ValueError(f"{field} must be a positive integer in bytes")
@@ -59,10 +62,23 @@ class CMPProfile:
             raise ValueError("max_nonce_size must be greater than or equal to nonce_size")
         if self.min_nonce_sec is not None and self.nonce_size < self.min_nonce_sec:
             raise ValueError("nonce_size must be greater than or equal to min_nonce_sec")
+        if self.min_tx_id_size is not None and self.tx_id_size < self.min_tx_id_size:
+            raise ValueError("tx_id_size must be greater than or equal to min_tx_id_size")
 
     def allows_nonce_length(self, length: int) -> bool:
         """Check a nonce field that uses the profile's exact size or configured range."""
         return self.nonce_size <= length <= (self.max_nonce_size or self.nonce_size)
+
+    def allows_tx_id_length(self, length: int) -> bool:
+        """Check a transactionID that must be exactly ``tx_id_size`` or, if set, at least ``min_tx_id_size``."""
+        return length == self.tx_id_size if self.min_tx_id_size is None else length >= self.min_tx_id_size
+
+    @property
+    def tx_id_rule(self) -> str:
+        """Describe the accepted transactionID length for error messages."""
+        if self.min_tx_id_size is None:
+            return f"{self.tx_id_size} bytes"
+        return f"at least {self.min_tx_id_size} bytes"
 
 
 class _ProfileLoader(yaml.SafeLoader):

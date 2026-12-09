@@ -95,6 +95,28 @@ class TestCMPProfileBehavior(unittest.TestCase):
             with self.assertRaisesRegex(checkutils.BadRecipientNonce, "128 bits"):
                 checkutils.validate_sender_and_recipient_nonce(response, request, nonce_sec=128)
 
+    def test_minimum_transaction_id_size_replaces_the_exact_length_rule(self):
+        """Check that a profile minimum for the transactionID accepts longer IDs.
+
+        GIVEN a profile that needs transactionIDs of at least 8 bytes.
+        WHEN requests carrying 7, 8 and 40 byte IDs are validated.
+        THEN only the 7 byte ID is rejected, by both validators.
+        """
+        profile = replace(profile_config.get_active_profile(), name="min-tx", min_tx_id_size=8)
+        with patch.object(profile_config, "_active_profile", profile):
+            message = build_cmp_general_message(add_messages="get_cert_template")
+            for size, accepted in ((7, False), (8, True), (40, True)):
+                with self.subTest(size=size):
+                    cmputils.patch_transaction_id(message, new_id=b"t" * size)
+                    if accepted:
+                        checkutils.validate_request_message_nonces_and_tx_id(message)
+                        checkutils.validate_transaction_id(message)
+                        continue
+                    with self.assertRaisesRegex(BadRequest, "at least 8 bytes"):
+                        checkutils.validate_request_message_nonces_and_tx_id(message)
+                    with self.assertRaisesRegex(BadRequest, "at least 64 bits"):
+                        checkutils.validate_transaction_id(message)
+
     def test_generated_unique_values_follow_the_profile_sizes(self):
         """Check the default size of generated unique byte values.
 

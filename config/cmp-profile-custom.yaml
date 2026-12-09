@@ -10,8 +10,9 @@ CMP_PROFILE_SETTINGS:
   name: custom           # label used in logs; any non-empty text
   datatracker_url: null  # optional link to the specification you test against
   nonce_size: 16         # length of generated senderNonce/recipNonce (16 bytes = 128 bits)
-  tx_id_size: 16         # length of generated transactionIDs; received IDs must match it exactly
+  tx_id_size: 16         # length of generated transactionIDs
+  min_tx_id_size: null   # null: received IDs must be exactly tx_id_size; a number: at least that long, not above tx_id_size
   min_nonce_sec: 16      # shortest nonce accepted in responses; null = 16 (128 bits); not above nonce_size
-  max_nonce_size: null   # longest accepted nonce; null = unlimited; otherwise not below nonce_size
+  max_nonce_size: null   # longest accepted nonce; null: requests need exactly nonce_size, responses may be longer
   lightweight: null      # true: apply the RFC 9483 lightweight checks; null: keep the default
   enforce_rfc9481: null  # true: require RFC 9481 algorithms; null: keep the default

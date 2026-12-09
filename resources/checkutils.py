@@ -1494,10 +1494,11 @@ def validate_sender_and_recipient_nonce(  # noqa D417 undocumented-param
 def validate_transaction_id(  # noqa D417 undocumented-param
     response: PKIMessageTMP, request: Optional[PKIMessageTMP] = None
 ):
-    """Validate the `transactionID` in a PKIMessage according to Rfc 9483 Section 3.1.
+    """Validate the `transactionID` in a PKIMessage against the active CMP profile.
 
-    The `transactionID` must be exactly 128 bits (16 bytes), and The `transactionID` must match the
-    one from the previous message.
+    The `transactionID` must have the profile's length, and it must match the one from the previous message.
+    The default profile requires exactly 128 bits (16 bytes), as RFC 9483 Section 3.1 does for the first
+    message of a lightweight CMP operation. A profile that sets `min_tx_id_size` requires at least that length.
 
     Arguments:
     ---------
@@ -1507,7 +1508,7 @@ def validate_transaction_id(  # noqa D417 undocumented-param
 
     Raises:
     ------
-        - `BadRequest`: If the `transactionID` in the first message is not 128 bits long.
+        - `BadRequest`: If the `transactionID` in the first message does not have the length of the profile.
         - `BadRequest`: If the `transactionID` does not match the one from the previous message.
 
     Examples:
@@ -1521,9 +1522,11 @@ def validate_transaction_id(  # noqa D417 undocumented-param
 
     transaction_id = response["header"]["transactionID"].asOctets()
 
-    size = get_active_profile().tx_id_size
-    if len(transaction_id) != size:
-        raise BadRequest(f"The `transactionID` must be {size * 8} bits long.")
+    profile = get_active_profile()
+    if not profile.allows_tx_id_length(len(transaction_id)):
+        min_size = profile.min_tx_id_size
+        bits = f"at least {min_size * 8}" if min_size is not None else str(profile.tx_id_size * 8)
+        raise BadRequest(f"The `transactionID` must be {bits} bits long.")
 
     if request is not None:
         our_id = request["header"]["transactionID"].asOctets()
@@ -2144,8 +2147,8 @@ def validate_nested_message_unique_nonces_and_ids(  # noqa D417 undocumented-par
 
     if check_length:
         profile = get_active_profile()
-        if any(len(value) != profile.tx_id_size for value in ids):
-            raise BadRequest(f"A nested transactionID is not {profile.tx_id_size} bytes long.")
+        if any(not profile.allows_tx_id_length(len(value)) for value in ids):
+            raise BadRequest(f"A nested transactionID is not {profile.tx_id_rule} long.")
         if any(not profile.allows_nonce_length(len(value)) for value in nested_sender_nonces):
             raise BadSenderNonce("A nested senderNonce length does not match the CMP profile.")
         if any(not profile.allows_nonce_length(len(value)) for value in nested_recip_nonces):
@@ -2241,8 +2244,8 @@ def validate_add_protection_tx_id_and_nonces(  # noqa D417 undocumented-param
 
     if check_length:
         profile = get_active_profile()
-        if len(inner_tx_id) != profile.tx_id_size:
-            raise BadRequest(f"The inner transactionID is not {profile.tx_id_size} bytes long.")
+        if not profile.allows_tx_id_length(len(inner_tx_id)):
+            raise BadRequest(f"The inner transactionID is not {profile.tx_id_rule} long.")
         if not profile.allows_nonce_length(len(outer_sender_nonce)):
             raise BadSenderNonce("The outer senderNonce length does not match the CMP profile.")
         if recip_nonce is not None and not profile.allows_nonce_length(len(recip_nonce)):
@@ -2332,8 +2335,8 @@ def _validate_cert_conf_nonces_and_tx_id(
 
     if check_length:
         profile = get_active_profile()
-        if len(tx_id) != profile.tx_id_size:
-            raise BadRequest(f"The transaction ID was not {profile.tx_id_size} bytes long.")
+        if not profile.allows_tx_id_length(len(tx_id)):
+            raise BadRequest(f"The transaction ID was not {profile.tx_id_rule} long.")
         if not profile.allows_nonce_length(len(sender_nonce)):
             raise BadSenderNonce("The sender nonce length does not match the CMP profile.")
         if not profile.allows_nonce_length(len(recip_nonce)):
@@ -2393,8 +2396,8 @@ def validate_request_message_nonces_and_tx_id(  # noqa D417 undocumented-param
         raise BadRecipientNonce("The recipient nonce was set.")
 
     profile = get_active_profile()
-    if len(tx_id) != profile.tx_id_size:
-        raise BadRequest(f"The transaction ID was not {profile.tx_id_size} bytes long.")
+    if not profile.allows_tx_id_length(len(tx_id)):
+        raise BadRequest(f"The transaction ID was not {profile.tx_id_rule} long.")
     if not profile.allows_nonce_length(len(sender_nonce)):
         raise BadSenderNonce("The sender nonce length does not match the CMP profile.")
 
