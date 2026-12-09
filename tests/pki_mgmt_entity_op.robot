@@ -180,7 +180,7 @@ CA MUST Accept Valid Nested Batch Message
     [Tags]    batching    nested    positive   trust  batch
     Skip If Cert Or Key Not Set
     ${nonces}=    Generate Unique Byte Values    length=4
-    ${ids}=    Generate Unique Byte Values    length=4
+    ${ids}=    Generate Unique Byte Values    length=4    size=${PROFILE.tx_id_size}
     ${nested}=    Generate Protected Nested PKIMessage   nonces=${nonces}    ids=${ids}
     ${prot_nested}=    Default Protect With Trusted Cert    ${nested}
     ${response}=    Exchange PKIMessage    ${prot_nested}
@@ -194,7 +194,7 @@ CA MUST Check If The Nested Batch Message Has A Unique transactionID
     ...    potentially responding with the `failinfo` `transactionIdInUse` or `badRequest`.
     [Tags]    batching    header    negative    nested   batch
     Skip If Cert Or Key Not Set
-    ${ids}=    Generate Unique Byte Values    length=3
+    ${ids}=    Generate Unique Byte Values    length=3    size=${PROFILE.tx_id_size}
     VAR    ${ids_dup}=    ${ids}[0]    ${ids}[1]    ${ids}[2]    ${ids}[1]
     ${nested}=    Generate Protected Nested PKIMessage       ids=${ids_dup}
     ${prot_nested}=    Default Protect With Trusted Cert    ${nested}
@@ -227,7 +227,7 @@ CA MUST Check The Protection Of All Inner Messages
     [Tags]    batching    negative    nested    protection   batch
     Skip If Cert Or Key Not Set
     ${nonces}=    Generate Unique Byte Values    length=5
-    ${ids}=    Generate Unique Byte Values    length=5
+    ${ids}=    Generate Unique Byte Values    length=5    size=${PROFILE.tx_id_size}
     ${nested}=    Generate Protected Nested PKIMessage   nonces=${nonces}    ids=${ids}
     ${protected_ir}=   Generate Default IR Sig Protected   transaction_id=${ids[4]}    sender_nonce=${nonces[4]}
     ...                bad_message_check=True
@@ -247,7 +247,7 @@ CA MUST Respond With Correct PVNO For Outer And Inner Batch Message
     [Tags]    batching    nested    positive    batch    pvno
     Skip If Cert Or Key Not Set
     ${nonces}=    Generate Unique Byte Values    length=4
-    ${ids}=    Generate Unique Byte Values    length=4
+    ${ids}=    Generate Unique Byte Values    length=4    size=${PROFILE.tx_id_size}
     VAR    @{inner_irs}=    @{EMPTY}
     FOR    ${i}    IN RANGE    3
         ${ir}=    Default Build Inner IR Message
@@ -282,7 +282,7 @@ CA MUST Respond With Correct PVNO For Outer And Inner Batch Message Reversed
     [Tags]    batching    nested    positive    batch    pvno
     Skip If Cert Or Key Not Set
     ${nonces}=    Generate Unique Byte Values    length=4
-    ${ids}=    Generate Unique Byte Values    length=4
+    ${ids}=    Generate Unique Byte Values    length=4    size=${PROFILE.tx_id_size}
     VAR    @{inner_irs}=    @{EMPTY}
     FOR    ${i}    IN RANGE    3
         ${ir}=    Default Build Inner IR Message
@@ -317,7 +317,7 @@ CA MUST Respond With Correct PVNO For Outer And Inner Batch Message Mixed
     [Tags]    batching    nested    positive    batch    pvno
     Skip If Cert Or Key Not Set
     ${nonces}=    Generate Unique Byte Values    length=4
-    ${ids}=    Generate Unique Byte Values    length=4
+    ${ids}=    Generate Unique Byte Values    length=4    size=${PROFILE.tx_id_size}
     VAR    @{inner_irs}=    @{EMPTY}
     VAR    @{expected_pvnos}=    ${2}    ${3}    ${2}
     FOR    ${i}    IN RANGE    3
@@ -525,7 +525,7 @@ CA MUST Reject Batched CRR From EE
     ...                and may respond with the optional failInfo `notAuthorized`.
     [Tags]         negative   trust  ee  batch  ccr
     ${nonces}=    Generate Unique Byte Values    length=5
-    ${ids}=    Generate Unique Byte Values    length=5
+    ${ids}=    Generate Unique Byte Values    length=5    size=${PROFILE.tx_id_size}
     ${cert_template}   ${key}=   Generate CCR CertTemplate For Testing
     ${ccr}=     Build CCR From Key
     ...    ${key}
@@ -580,7 +580,7 @@ Generate Protected Nested PKIMessage
     END
     ${id_length}=    Get Length    ${ids}
     IF   ${id_length} < 4
-        ${ids}=    Generate Unique Byte Values    length=4
+        ${ids}=    Generate Unique Byte Values    length=4    size=${PROFILE.tx_id_size}
     END
     VAR   @{protected_irs}=    @{EMPTY}
     FOR    ${i}    IN RANGE    3

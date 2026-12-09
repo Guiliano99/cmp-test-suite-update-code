@@ -2689,7 +2689,7 @@ Build Batch Body Inner
     [Tags]    loop    nested
     [Arguments]    ${name}   ${exclude_fields}   &{params}
     ${nonces}=    Generate Unique Byte Values    length=4
-    ${ids}=    Generate Unique Byte Values    length=4
+    ${ids}=    Generate Unique Byte Values    length=4    size=${PROFILE.tx_id_size}
     VAR   @{protected_irs}=    @{EMPTY}
     FOR    ${i}    IN RANGE    2
         ${protected_ir}=    Default Build Inner IR Message    transaction_id=${ids}[${i}]
@@ -2723,7 +2723,7 @@ Build Batch Body
     [Tags]    loop    nested
     [Arguments]    ${exclude_fields}   &{params}
     ${nonces}=    Generate Unique Byte Values    length=4
-    ${ids}=    Generate Unique Byte Values    length=4
+    ${ids}=    Generate Unique Byte Values    length=4    size=${PROFILE.tx_id_size}
     VAR   @{protected_irs}=    @{EMPTY}
     FOR    ${i}    IN RANGE    3
         ${protected_ir}=    Default Build Inner IR Message    transaction_id=${ids}[${i}]
@@ -3096,7 +3096,7 @@ Build Without Cert Chain
 Build With recipNonce
     [Documentation]    Build requests with a recipNonce set, which is not allowed.
     [Arguments]    ${body_name}
-    ${nonces}=   Generate Unique Byte Values    1    16
+    ${nonces}=   Generate Unique Byte Values    1
     ${body}=  Build Body By Name    ${body_name}   sender,senderKID   recip_nonce=${nonces[0]}
     ${response}=   Exchange PKIMessage    ${body}
     Validate Negative Response   ${response}   ${body_name}   badRecipientNonce   True

@@ -1435,20 +1435,20 @@ def check_message_time_field(
 
 
 def validate_sender_and_recipient_nonce(  # noqa D417 undocumented-param
-    response: PKIMessageTMP, request: PKIMessageTMP, nonce_sec: Strint = 128
+    response: PKIMessageTMP, request: PKIMessageTMP, nonce_sec: Optional[Strint] = None
 ) -> None:
     """Check the sender and recipient nonce in the response and request messages.
 
     Verifies that the `senderNonce` in the request message matches the `recipNonce` in the response
      message. Additionally, it checks if the `senderNonce` in the response message meets the minimum required
-     security level, which is 16 bytes by default.
+     security level, which is the profile's `min_nonce_sec`, or 128 bits if the profile sets none.
 
     Arguments:
     ---------
          - `response`: The PKI response message containing the recipient nonce.
          - `request`: The PKI request message containing the sender nonce.
-         - `nonce_sec`: The minimum requested nonce length in bits (default 128).
-         The selected profile can impose a higher minimum or a maximum length.
+         - `nonce_sec`: The minimum requested nonce length in bits. Defaults to `None`, which uses the profile's
+         minimum. A value given here can only raise the profile's minimum. The profile can also set a maximum length.
 
     Raises:
     ------
@@ -1471,7 +1471,10 @@ def validate_sender_and_recipient_nonce(  # noqa D417 undocumented-param
         raise BadSenderNonce("The `senderNonce` was not set inside the request message.")
 
     profile = get_active_profile()
-    min_bits = max(convertutils.str_to_int(nonce_sec), (profile.min_nonce_sec or 0) * 8)
+    requested = [] if nonce_sec is None else [convertutils.str_to_int(nonce_sec)]
+    if profile.min_nonce_sec is not None:
+        requested.append(profile.min_nonce_sec * 8)
+    min_bits = max(requested, default=128)
 
     def _check_length(field: str, error: type[BadRecipientNonce] | type[BadSenderNonce]) -> None:
         length = len(response["header"][field].asOctets())

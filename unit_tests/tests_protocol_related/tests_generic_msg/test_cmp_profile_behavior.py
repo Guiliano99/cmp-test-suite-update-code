@@ -80,6 +80,33 @@ class TestCMPProfileBehavior(unittest.TestCase):
         with self.assertRaisesRegex(checkutils.BadRecipientNonce, "192 bits"):
             checkutils.validate_sender_and_recipient_nonce(response, request, nonce_sec=192)
 
+    def test_profile_minimum_below_128_bits_is_honoured(self):
+        """Check that a profile can lower the nonce minimum below the 128-bit default.
+
+        GIVEN a profile that accepts 8-byte nonces and an exchange that uses them.
+        WHEN the nonces are validated without an explicit bit count.
+        THEN they pass, while an explicit 128 bits still fails.
+        """
+        profile = replace(profile_config.get_active_profile(), name="short", nonce_size=8, min_nonce_sec=8)
+        with patch.object(profile_config, "_active_profile", profile):
+            request = cmputils.prepare_pki_message(sender_nonce=b"n" * 8)
+            response = cmputils.prepare_pki_message(sender_nonce=b"s" * 8, recip_nonce=b"n" * 8)
+            checkutils.validate_sender_and_recipient_nonce(response, request)
+            with self.assertRaisesRegex(checkutils.BadRecipientNonce, "128 bits"):
+                checkutils.validate_sender_and_recipient_nonce(response, request, nonce_sec=128)
+
+    def test_generated_unique_values_follow_the_profile_sizes(self):
+        """Check the default size of generated unique byte values.
+
+        GIVEN a profile with distinct nonce and transaction-ID sizes.
+        WHEN unique byte values are generated with and without an explicit size.
+        THEN the default is the nonce size and the transaction-ID size is used on request.
+        """
+        with different_sizes():
+            tx_id_size = profile_config.get_active_profile().tx_id_size
+            self.assertEqual({len(value) for value in cmputils.generate_unique_byte_values(4)}, {24})
+            self.assertEqual({len(value) for value in cmputils.generate_unique_byte_values(4, tx_id_size)}, {20})
+
     def test_ca_response_uses_the_selected_nonce_size(self):
         """GIVEN an initial request generated under a 24-byte nonce profile.
         WHEN the CA creates its response header fields.

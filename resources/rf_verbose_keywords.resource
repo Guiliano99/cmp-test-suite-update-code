@@ -147,8 +147,8 @@ Build Batch Inner Body
     [Arguments]    ${name}   &{params}
     VAR    ${empty_data}=    ${EMPTY}
     ${inner_name}=   Replace String    ${name}    batch-inner-   ${empty_data}
-    ${tx_ids}=  Generate Unique Byte Values    4   16
-    ${nonces}=  Generate Unique Byte Values    4   16
+    ${tx_ids}=  Generate Unique Byte Values    4   ${PROFILE.tx_id_size}
+    ${nonces}=  Generate Unique Byte Values    4
     ${params}=   Set To Dictionary    ${params}    transaction_id=${tx_ids[0]}    sender_nonce=${nonces[0]}
     ${protected_ir3}=    Build Single Body By Name   ${inner_name}    &{params}
     ${key1}=   Generate Unique Key    ${DEFAULT_ALGORITHM}

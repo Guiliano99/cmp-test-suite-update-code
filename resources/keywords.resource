@@ -291,7 +291,7 @@ Load And Refresh PKIMessage From File
     ...            Arguments:
     ...            ---------
     ...            - `path` (string): PEM file path.
-    ...            - `transaction_id` (bytes): New transaction ID. Default to `None`, which means a 16-byte random value.
+    ...            - `transaction_id` (bytes): New transaction ID. Default to `None`, which means a random value of the profile's `tx_id_size`.
     ...            - `message_time` (datetime): New message time. Default to `None`, which means \
     ...            the current time will be used.
     ...

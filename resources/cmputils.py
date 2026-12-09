@@ -5246,14 +5246,15 @@ def verify_statusstring(  # noqa D417 undocumented-param
 
 
 def generate_unique_byte_values(  # noqa D417 undocumented-param
-    length: Strint, size: Strint = 16
+    length: Strint, size: Optional[Strint] = None
 ) -> List[bytes]:
     """Generate a list of unique random byte values with a specified size.
 
     Arguments:
     ---------
         - `length`: The number of unique byte values to generate.
-        - `size`: The size of each byte sequence in bytes. Defaults to `16`.
+        - `size`: The size of each byte sequence in bytes. Defaults to `None`, which uses the active profile's \
+        `nonce_size`. Pass the profile's `tx_id_size` to generate transactionIDs.
 
     Returns:
     -------
@@ -5265,7 +5266,7 @@ def generate_unique_byte_values(  # noqa D417 undocumented-param
     | ${unique_bytes}= | Generate Unique Byte Values | length=5 |
 
     """
-    size_num = int(size)
+    size_num = get_active_profile().nonce_size if size is None else int(size)
     values = []
 
     for _ in range(int(length)):
