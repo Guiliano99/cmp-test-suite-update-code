@@ -100,6 +100,25 @@ class TestCMPProfileConfig(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "positive integer"):
             profile_config.CMPProfile(name="bad", nonce_size=16, tx_id_size=16, min_tx_id_size=0)
 
+    def test_first_message_recip_nonce_rule(self):
+        """Check the rule for the recipNonce of a transaction's first message.
+
+        GIVEN every shipped profile, and profiles with a valid and an unknown rule.
+        WHEN the rule and the values derived from it are read.
+        THEN only gppcmp sends zero bytes and tolerates any value, and an unknown rule is rejected.
+        """
+        for name, path in profile_config.PROFILES.items():
+            with self.subTest(profile=name):
+                profile = profile_config.load_cmp_profile(path)
+                zero = name == "gppcmp"
+                self.assertEqual(profile.first_msg_recip_nonce, "zero" if zero else "absent")
+                self.assertEqual(profile.first_msg_recip_nonce_value, bytes(16) if zero else None)
+                self.assertEqual(profile.rejects_first_msg_recip_nonce, not zero)
+        wide = profile_config.CMPProfile(name="wide", nonce_size=24, tx_id_size=16, first_msg_recip_nonce="zero")
+        self.assertEqual(wide.first_msg_recip_nonce_value, bytes(24))
+        with self.assertRaisesRegex(ValueError, "first_msg_recip_nonce"):
+            profile_config.CMPProfile(name="bad", nonce_size=16, tx_id_size=16, first_msg_recip_nonce="Zero")
+
     def test_robot_native_file_and_policy_match_python(self):
         """GIVEN an explicit YAML file whose path contains a space.
         WHEN Robot imports the native variable file and configures the suite.

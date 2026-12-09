@@ -5,10 +5,13 @@
 # senderNonce/recipNonce: "as recommended in [4]" (RFC 4210) is 128 bits.
 # transactionID: "at least 8 bytes", following the RFC 4210 recommendation of 128 bits:
 # 16 bytes are generated, and any received ID of at least 8 bytes is accepted.
+# recipNonce of the first message: "should be set to 0 by the sender and shall be disregarded by
+# the recipient": requests carry 16 zero bytes and the CA accepts any value there.
 CMP_PROFILE_SETTINGS:
   name: gppcmp
   nonce_size: 16
   tx_id_size: 16
   min_tx_id_size: 8
+  first_msg_recip_nonce: zero
   min_nonce_sec: 16
   max_nonce_size: null

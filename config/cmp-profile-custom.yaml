@@ -12,6 +12,7 @@ CMP_PROFILE_SETTINGS:
   nonce_size: 16         # length of generated senderNonce/recipNonce (16 bytes = 128 bits)
   tx_id_size: 16         # length of generated transactionIDs
   min_tx_id_size: null   # null: received IDs must be exactly tx_id_size; a number: at least that long, not above tx_id_size
+  first_msg_recip_nonce: absent  # recipNonce of a transaction's first message. absent: left out, the CA rejects one (RFC 9483); zero: nonce_size zero bytes are sent, the CA disregards any value (3GPP TS 33.310)
   min_nonce_sec: 16      # shortest nonce accepted in responses; null = 16 (128 bits); not above nonce_size
   max_nonce_size: null   # longest accepted nonce; null: requests need exactly nonce_size, responses may be longer
   lightweight: null      # true: apply the RFC 9483 lightweight checks; null: keep the default

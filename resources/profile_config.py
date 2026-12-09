@@ -19,6 +19,9 @@ PROFILES = {
     "custom": CONFIG_DIR / "cmp-profile-custom.yaml",
 }
 _PROFILE_KEY = "CMP_PROFILE_SETTINGS"
+# "absent": RFC 9483 section 3.1, the first message of a transaction MUST NOT carry a recipNonce.
+# "zero": TS 33.310 sections 9.5.3 and 10.3.1.3, the sender SHOULD set it to 0 and the recipient SHALL disregard it.
+FIRST_MSG_RECIP_NONCE_RULES = ("absent", "zero")
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,9 @@ class CMPProfile:
     bound is configured. A null policy flag preserves the consumer's defaults.
     ``tx_id_size`` is the generated transactionID length; received IDs must match it
     exactly, unless ``min_tx_id_size`` is set, which accepts any length of at least that.
+    ``first_msg_recip_nonce`` is the rule for the recipNonce of a transaction's first
+    message: ``absent`` omits it and makes a recipient reject it, ``zero`` sends
+    ``nonce_size`` zero bytes and makes a recipient disregard whatever value arrives.
     """
 
     name: str
@@ -39,6 +45,7 @@ class CMPProfile:
     max_nonce_size: int | None = None
     min_nonce_sec: int | None = None
     min_tx_id_size: int | None = None
+    first_msg_recip_nonce: str = "absent"
     datatracker_url: str | None = None
     lightweight: bool | None = None
     enforce_rfc9481: bool | None = None
@@ -49,6 +56,8 @@ class CMPProfile:
             raise ValueError("name must be a non-empty string")
         if self.datatracker_url is not None and not isinstance(self.datatracker_url, str):
             raise ValueError("datatracker_url must be a string or null")
+        if self.first_msg_recip_nonce not in FIRST_MSG_RECIP_NONCE_RULES:
+            raise ValueError(f"first_msg_recip_nonce must be one of: {', '.join(FIRST_MSG_RECIP_NONCE_RULES)}")
         for field in ("nonce_size", "tx_id_size", "max_nonce_size", "min_nonce_sec", "min_tx_id_size"):
             value = getattr(self, field)
             if value is None and field in ("max_nonce_size", "min_nonce_sec", "min_tx_id_size"):
@@ -80,6 +89,16 @@ class CMPProfile:
         if self.min_tx_id_size is None:
             return f"{self.tx_id_size} bytes"
         return f"at least {self.min_tx_id_size} bytes"
+
+    @property
+    def first_msg_recip_nonce_value(self) -> bytes | None:
+        """The recipNonce a first message carries by default, or ``None`` if the field is omitted."""
+        return bytes(self.nonce_size) if self.first_msg_recip_nonce == "zero" else None
+
+    @property
+    def rejects_first_msg_recip_nonce(self) -> bool:
+        """Whether a recipient must reject a recipNonce in a transaction's first message."""
+        return self.first_msg_recip_nonce == "absent"
 
 
 class _ProfileLoader(yaml.SafeLoader):
