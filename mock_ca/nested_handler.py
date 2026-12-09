@@ -22,6 +22,7 @@ from resources.checkutils import (
 )
 from resources.cmputils import build_nested_pkimessage, get_cmp_message_type, parse_pkimessage
 from resources.exceptions import BadRecipientNonce, BadRequest
+from resources.profile_config import get_active_profile
 
 
 class NestedHandler:
@@ -157,10 +158,13 @@ class NestedHandler:
         """Check that the recipient nonce is absent in both the outer and nested message headers.
 
         :param request: The PKIMessage to check.
-        :raises BadRecipientNonce: If any recipNonce is set.
+        :raises BadRecipientNonce: If any recipNonce is set, unless the profile has the recipient disregard it.
         """
         if not request["header"].isValue:
             raise BadRequest("The header is not set")
+
+        if not get_active_profile().rejects_first_msg_recip_nonce:
+            return
 
         if request["header"]["recipNonce"].isValue:
             raise BadRecipientNonce("Outer PKIHeader 'recipNonce' must not be set in batched requests")
@@ -226,7 +230,7 @@ class NestedHandler:
                     "or only requests of type `ir`, `cr`, `kur`, `p10cr`, `rr`."
                     f" Got: {names}."
                 )
-        elif request["header"]["recipNonce"].isValue:
+        elif request["header"]["recipNonce"].isValue and get_active_profile().rejects_first_msg_recip_nonce:
             raise BadRecipientNonce(
                 "The recipient nonce must not be set in the outer message of a batched request."
                 "Which contains requests of type `ir`, `cr`, `kur`, `p10cr`, `rr`."

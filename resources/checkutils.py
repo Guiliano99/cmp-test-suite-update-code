@@ -2237,9 +2237,10 @@ def validate_add_protection_tx_id_and_nonces(  # noqa D417 undocumented-param
         recip_nonce = outer_recip
     else:
         recip_nonce = None
-        if inner_recip_set:
+        rejects_recip_nonce = get_active_profile().rejects_first_msg_recip_nonce
+        if inner_recip_set and rejects_recip_nonce:
             raise BadRecipientNonce(f"The `recipNonce` is set for the inner {inner_body_name} body")
-        if outer_recip_set:
+        if outer_recip_set and rejects_recip_nonce:
             raise BadRecipientNonce("The `recipNonce` is set for the outer body")
 
     if check_length:

@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from dataclasses import replace
 from unittest.mock import patch
 
+from mock_ca.nested_handler import NestedHandler
+
 from resources import ca_ra_utils, checkutils, cmputils, profile_config
 from resources.certbuildutils import build_csr
 from resources.exceptions import BadRecipientNonce, BadRequest, BadSenderNonce
@@ -101,6 +103,37 @@ class TestCMPProfileBehavior(unittest.TestCase):
             self.assertEqual(fields["recip_nonce"], request["header"]["senderNonce"].asOctets())
             poll = cmputils.build_polling_request("CN=Hans", "CN=CA", recip_nonce=b"c" * 16)
             self.assertEqual(ca_ra_utils.set_ca_header_fields(poll, {})["sender_nonce"], b"c" * 16)
+
+    def test_nested_requests_follow_the_first_message_recip_nonce_rule(self):
+        """Check the recipNonce of the inner messages of an added-protection and a batch request.
+
+        GIVEN nested requests whose inner first messages carry the zero recipNonce of the zero rule.
+        WHEN the CA's nested checks process them.
+        THEN the default rule (absent) rejects them and the zero rule accepts them.
+        """
+        key = generate_key("ecdsa")
+
+        def wire(message):
+            return cmputils.parse_pkimessage(cmputils.encoder.encode(message))
+
+        def inner():
+            return cmputils.build_ir_from_key(key, recip_nonce=bytes(16))
+
+        added = cmputils.build_nested_pkimessage(
+            other_messages=[inner()], for_added_protection=True, exclude_fields=None
+        )
+        batch = cmputils.build_nested_pkimessage(other_messages=[inner(), inner()], exclude_fields=None)
+        added, batch = wire(added), wire(batch)
+        checks = (
+            (checkutils.validate_add_protection_tx_id_and_nonces, added),
+            (NestedHandler.check_recip_nonce_is_absent, batch),
+        )
+        for check, message in checks:
+            with self.subTest(check=check.__name__):
+                with self.assertRaises(BadRecipientNonce):
+                    check(message)
+                with zero_first_recip_nonce():
+                    check(message)
 
     def test_nested_patch_uses_both_selected_sizes(self):
         """GIVEN a nested request that needs fresh outer fields.
