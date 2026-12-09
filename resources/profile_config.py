@@ -1,165 +1,158 @@
 # SPDX-FileCopyrightText: Copyright 2025 Siemens AG
-#
 # SPDX-License-Identifier: Apache-2.0
 
-"""CMP profile definitions.
+"""Load and activate a validated CMP profile once per test or Mock CA process."""
 
-A profile is a named set of values that vary between CMP specifications
-(lwCMP, GPPCMP, etc.). Set the active profile via the Robot keyword
-``Set CMP Profile`` or the CLI flag ``--profile``.
-"""
-
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
-from typing import Optional
+from pathlib import Path
 
-from robot.api.deco import keyword
+import yaml
+
+CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
+DEFAULT_PROFILE_FILE = CONFIG_DIR / "YamlVariables.yaml"
+PROFILES = {
+    "cmp": DEFAULT_PROFILE_FILE,
+    "lwcmp": CONFIG_DIR / "cmp-profile-lwcmp.yaml",
+    "gppcmp": CONFIG_DIR / "cmp-profile-gppcmp.yaml",
+}
+_PROFILE_KEY = "CMP_PROFILE_SETTINGS"
 
 
-@dataclass
+@dataclass(frozen=True)
 class CMPProfile:
-    """Parameters that vary between CMP profiles.
+    """Header sizes in bytes and optional overrides for existing deployment policy.
 
-    Attributes:
-        name: Profile identifier (e.g. ``lwcmp``, ``gppcmp``).
-        datatracker_url: IETF datatracker URL for the profile specification,
-            or ``None`` if not yet published.
-        nonce_size: Exact nonce size in bytes to generate.
-        max_nonce_size: Maximum allowed nonce size in bytes. ``None`` means
-            nonces must be exactly ``nonce_size`` bytes.
-        tx_id_size: Transaction ID size in bytes.
-        min_nonce_sec: Minimum nonce security size in bytes. ``None`` means
-            no minimum is enforced by the profile.
-
+    ``nonce_size`` is the generated length. Request-side exact-size checks allow
+    the inclusive range ``nonce_size`` to ``max_nonce_size`` if a maximum is set.
+    Response minimum-length checks keep accepting longer nonces unless an upper
+    bound is configured. A null policy flag preserves the consumer's defaults.
     """
 
     name: str
-    datatracker_url: Optional[str]
     nonce_size: int
-    max_nonce_size: Optional[int]
     tx_id_size: int
-    min_nonce_sec: Optional[int]
-
-    @staticmethod
-    def _validate_positive(field: str, value: int) -> None:
-        """Validate that a profile field is a positive integer."""
-        if value <= 0:
-            raise ValueError(f"CMPProfile.{field} must be positive, got {value}")
-
-    @staticmethod
-    def _validate_optional_positive(field: str, value: Optional[int]) -> None:
-        """Validate that a profile field is a positive integer."""
-        if value is not None and value <= 0:
-            raise ValueError(f"CMPProfile.{field} must be positive or None, got {value}")
-
-    @staticmethod
-    def _validate_at_least(field: str, value: int, floor: int) -> None:
-        """Validate that a profile field is an integer >= floor."""
-        if value < floor:
-            raise ValueError(f"CMPProfile.{field} ({value}) must be >= {floor}")
-
-    @staticmethod
-    def _validate_optional_at_least(field: str, value: Optional[int], floor: int) -> None:
-        """Validate that a profile field is an integer >= floor."""
-        if value is not None and value < floor:
-            raise ValueError(f"CMPProfile.{field} ({value}) must be >= {floor}")
+    max_nonce_size: int | None = None
+    min_nonce_sec: int | None = None
+    datatracker_url: str | None = None
+    lightweight: bool | None = None
+    enforce_rfc9481: bool | None = None
 
     def __post_init__(self) -> None:
-        """Validate the profile parameters after initialization."""
-        if not self.name:
-            raise ValueError("CMPProfile.name must be a non-empty string")
-
+        """Reject wrong types, missing values, and inconsistent size ranges."""
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("name must be a non-empty string")
         if self.datatracker_url is not None and not isinstance(self.datatracker_url, str):
-            raise ValueError("CMPProfile.datatracker_url must be a string or None")
+            raise ValueError("datatracker_url must be a string or null")
+        for field in ("nonce_size", "tx_id_size", "max_nonce_size", "min_nonce_sec"):
+            value = getattr(self, field)
+            if value is None and field in ("max_nonce_size", "min_nonce_sec"):
+                continue
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{field} must be a positive integer in bytes")
+        for field in ("lightweight", "enforce_rfc9481"):
+            value = getattr(self, field)
+            if value is not None and not isinstance(value, bool):
+                raise ValueError(f"{field} must be a boolean or null")
+        if self.max_nonce_size is not None and self.nonce_size > self.max_nonce_size:
+            raise ValueError("max_nonce_size must be greater than or equal to nonce_size")
+        if self.min_nonce_sec is not None and self.nonce_size < self.min_nonce_sec:
+            raise ValueError("nonce_size must be greater than or equal to min_nonce_sec")
 
-        CMPProfile._validate_positive("nonce_size", self.nonce_size)
-        CMPProfile._validate_optional_positive("max_nonce_size", self.max_nonce_size)
-        CMPProfile._validate_optional_at_least("max_nonce_size", self.max_nonce_size, self.nonce_size)
-        CMPProfile._validate_positive("tx_id_size", self.tx_id_size)
-        CMPProfile._validate_optional_positive("min_nonce_sec", self.min_nonce_sec)
-        CMPProfile._validate_at_least("nonce_size", self.nonce_size, self.min_nonce_sec or 0)
-
-
-# --- Predefined profiles ---------------------------------------------------
-
-CMP = CMPProfile(
-    name="cmp",
-    datatracker_url="https://datatracker.ietf.org/doc/rfc9810/",
-    nonce_size=16,
-    max_nonce_size=None,
-    tx_id_size=16,
-    min_nonce_sec=16,
-)
-
-LWCMP = CMPProfile(
-    name="lwcmp",
-    datatracker_url="https://datatracker.ietf.org/doc/rfc9483/",
-    nonce_size=16,
-    max_nonce_size=None,
-    tx_id_size=16,
-    min_nonce_sec=None,
-)
-
-GPPCMP = CMPProfile(
-    name="gppcmp",
-    datatracker_url=None,
-    nonce_size=4096,
-    max_nonce_size=None,
-    tx_id_size=16,
-    min_nonce_sec=16,
-)
-
-PROFILES = {
-    "cmp": CMP,
-    "lwcmp": LWCMP,
-    "gppcmp": GPPCMP,
-}
-
-# --- Active profile ---------------------------------------------------------
-
-_active_profile: CMPProfile = CMP
+    def allows_nonce_length(self, length: int) -> bool:
+        """Check a nonce field that uses the profile's exact size or configured range."""
+        return self.nonce_size <= length <= (self.max_nonce_size or self.nonce_size)
 
 
-@keyword("Set CMP Profile")
-def set_cmp_profile(name: str) -> CMPProfile:
-    """Set the active CMP profile by name.
+class _ProfileLoader(yaml.SafeLoader):
+    """Reject duplicate fields instead of silently choosing a value."""
 
-    Exposed as the Robot keyword ``Set CMP Profile``.
+    def construct_mapping(self, node, deep=False):
+        self.flatten_mapping(node)
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if not isinstance(key, str):
+                raise ValueError("profile keys must be strings")
+            if key in seen:
+                raise ValueError(f"duplicate key {key!r}")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
 
-    Args:
-        name: Profile name. Must exist in PROFILES.
 
-    Returns:
-        The activated CMPProfile instance.
+_active_profile: CMPProfile | None = None
 
-    Raises:
-        ValueError: If the profile name is unknown.
 
-    """
+def resolve_profile_file(name: str | None = None, profile_file: str | Path | None = None) -> Path:
+    """Resolve a named preset or explicit filename, never both."""
+    if name is not None and profile_file is not None:
+        raise ValueError("select a CMP profile name or a file, not both")
+    if profile_file is not None:
+        return Path(profile_file).resolve()
+    if name is None:
+        return DEFAULT_PROFILE_FILE
+    try:
+        return PROFILES[name]
+    except KeyError as exc:
+        raise ValueError(f"Unknown CMP profile {name!r}; available: {', '.join(PROFILES)}") from exc
+
+
+def _profile_from_settings(settings: Mapping) -> CMPProfile:
+    if not isinstance(settings, Mapping):
+        raise ValueError(f"{_PROFILE_KEY} must be a mapping")
+    return CMPProfile(**settings)
+
+
+def load_cmp_profile(profile_file: str | Path | None = None) -> CMPProfile:
+    """Load the selected YAML file, or the shipped default independently of the cwd."""
+    path = resolve_profile_file(profile_file=profile_file)
+    try:
+        with path.open(encoding="utf-8") as source:
+            data = yaml.load(source, Loader=_ProfileLoader)  # noqa: S506 - uses SafeLoader subclass
+        if not isinstance(data, dict) or set(data) != {_PROFILE_KEY}:
+            raise ValueError(f"expected only a top-level {_PROFILE_KEY} mapping")
+        return _profile_from_settings(data[_PROFILE_KEY])
+    except (OSError, ValueError, TypeError, yaml.YAMLError) as exc:
+        raise ValueError(f"Invalid CMP profile file {path}: {exc}") from exc
+
+
+def _activate(profile: CMPProfile) -> CMPProfile:
     global _active_profile
-    if name not in PROFILES:
-        raise ValueError(f"Unknown profile '{name}'. Available: {sorted(PROFILES)}")
-    _active_profile = PROFILES[name]
-    return _active_profile
+    _active_profile = profile
+    return profile
+
+
+def configure_cmp_profile(profile_file: str | Path | None = None) -> CMPProfile:
+    """Validate and activate an explicit file or the shipped default."""
+    return _activate(load_cmp_profile(profile_file))
+
+
+def set_cmp_profile(name: str) -> CMPProfile:
+    """Activate a shipped CMP profile by name."""
+    return configure_cmp_profile(resolve_profile_file(name))
+
+
+def configure_robot_profile(profile_file: str, robot_settings: Mapping, legacy_name: str | None = None) -> CMPProfile:
+    """Ensure Robot's native YAML variables match the file consumed by Python."""
+    path = resolve_profile_file(profile_file=profile_file)
+    selected = load_cmp_profile(path)
+    if selected != _profile_from_settings(robot_settings):
+        raise ValueError("Robot CMP_PROFILE_SETTINGS does not match the selected CMP profile file")
+    if legacy_name not in (None, "cmp"):
+        if path != DEFAULT_PROFILE_FILE:
+            raise ValueError("Use CMP_PROFILE_FILE or the legacy CMP_PROFILE name, not both")
+        return set_cmp_profile(legacy_name)
+    return _activate(selected)
+
 
 def get_active_profile() -> CMPProfile:
-    """Return the currently active CMPProfile."""
-    return _active_profile
+    """Read the selected profile, initializing the shipped default on first use."""
+    return _active_profile if _active_profile is not None else configure_cmp_profile()
 
 
 def get_profile_value(key: str):
-    """Read a value from the active CMP profile by field name.
-
-    Args:
-        key: CMPProfile field name (e.g. ``nonce_size``, ``tx_id_size``).
-
-    Returns:
-        The field value.
-
-    Raises:
-        KeyError: If the field name does not exist on CMPProfile.
-
-    """
-    if not hasattr(_active_profile, key):
-        valid = [f.name for f in fields(CMPProfile)]
-        raise KeyError(f"Unknown profile key '{key}'. Available: {valid}")
-    return getattr(_active_profile, key)
+    """Read a profile field by name."""
+    profile = get_active_profile()
+    if key not in {field.name for field in fields(profile)}:
+        raise KeyError(f"Unknown CMP profile field {key!r}")
+    return getattr(profile, key)

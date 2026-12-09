@@ -31,6 +31,7 @@ from resources.exceptions import (
     WrongIntegrity,
 )
 from resources.oidutils import PQ_STATEFUL_HASH_SIG_OID_2_NAME
+from resources.profile_config import get_active_profile
 from resources.protectionutils import get_protection_alg_name
 from resources.suiteenums import ProtectedType
 
@@ -176,8 +177,8 @@ class CertConfState:
         if req_sender_nonce != ca_response["header"]["recipNonce"].asOctets():
             raise Exception("The sender nonce does not match the recipient nonce in the CA response.")
 
-        if len(sender_nonce) != 16:
-            raise BadSenderNonce("The `certConf` sender nonce is not 16 bytes long.")
+        if not get_active_profile().allows_nonce_length(len(sender_nonce)):
+            raise BadSenderNonce("The `certConf` sender nonce length does not match the CMP profile.")
 
         if sender_nonce == req_sender_nonce and must_be_new_nonce:
             raise BadSenderNonce("The sender nonce must be different from the one in the request.")

@@ -73,16 +73,34 @@ You can run specific tests on specific environments by adjusting command line op
 
 ### CMP profiles
 
-Set `${CMP_PROFILE}` in the environment configuration or pass, for example,
-`--variable CMP_PROFILE:lwcmp` to Robot. Suite setup selects the profile and exposes
-its values to Robot as `${PROFILE}`, for example `${PROFILE.nonce_size}`.
-Python code reads the same selection using `get_active_profile()` from
-`resources.profile_config`. Add a profile by defining a `CMPProfile` and registering
-it in `resources/profile_config.py`.
+Robot Framework, standalone Python, and the Mock CA read `config/YamlVariables.yaml`
+by default. It preserves the existing CMP header sizes and leaves deployment and
+algorithm-policy settings at their existing defaults. Use one profile per process,
+and leave endpoints and credentials in the existing environment configuration.
 
-The active Python profile is process-wide. Use one profile at a time in each process,
-and select it during suite setup rather than changing it later: `${PROFILE}` is a
-suite variable and would not automatically follow a later selection.
+To test the Mock CA with a different profile, give **both** processes the same file:
+
+```console
+python mock_ca/ca_handler.py --profile-file config/cmp-profile-lwcmp.yaml
+robot --pythonpath=. --variable environment:mock_ca --variable CMP_PROFILE_FILE:config/cmp-profile-lwcmp.yaml tests
+```
+
+Use an absolute profile file path in Robot when invoking it from another working
+directory. When running a single `.robot` file outside the suite directory, add
+`Configure Suite CMP Profile` to its suite setup if it does not call `Set Up Test Suite`.
+For the container entry point, `--profile lwcmp` selects a shipped preset and
+`--profile-file /path/to/profile.yaml` selects a file; `--selftest` passes that
+selection to both processes. Invalid selections fail rather than falling back.
+The legacy `CMP_PROFILE` name is still accepted by Robot for shipped presets.
+`gppcmp` is an experimental compatibility preset, not a 3GPP conformance profile.
+
+A profile file contains one `CMP_PROFILE_SETTINGS` mapping. `nonce_size` and
+`tx_id_size` are generation sizes in **bytes**. `max_nonce_size` optionally caps
+accepted nonce lengths; `min_nonce_sec` is a size in bytes, unlike the public
+`nonce_sec` validator argument, which stays in **bits**. `lightweight` and
+`enforce_rfc9481` select existing behavior; `null` leaves it unchanged. The
+on-wire `certProfile` in `generalInfo` is a separate certificate request choice,
+not the name of the YAML file or the deployment profile.
 
 ### Other useful commands
 - `make test` - run all the tests, store the results in `out/`, use the `config/local.resource` settings.

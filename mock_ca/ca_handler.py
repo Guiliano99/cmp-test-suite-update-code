@@ -9,6 +9,7 @@ import base64
 import logging
 import os
 import sys
+from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
@@ -106,6 +107,7 @@ from resources.oidutils import (
     SUPPORTED_MAC_OID_2_NAME,
     TRAD_SIG_OID_2_NAME,
 )
+from resources.profile_config import configure_cmp_profile, get_active_profile
 from resources.protectionutils import (
     protect_hybrid_pkimessage,
     protect_pkimessage,
@@ -371,6 +373,9 @@ class CAHandler:
 
         self.pq_stateful_sig_state = StatefulSigState()
 
+        profile = get_active_profile()
+        if profile.enforce_rfc9481 is not None:
+            enforce_rfc9481 = profile.enforce_rfc9481
         self.protection_handler = ProtectionHandler(
             cmp_protection_cert=self.ca_cert,
             cmp_prot_key=self.ca_key,
@@ -398,6 +403,7 @@ class CAHandler:
             ca_cert_chain=self.ca_cert_chain,
             allow_same_key_cert_req=allow_same_key_cert_req,
         )
+        self.cert_req_handler.enforce_lwcmp_alg_profile = enforce_rfc9481
 
         self.stfl_validator = STFLPKIMessageValidator(
             stfl_config=None,
@@ -431,7 +437,7 @@ class CAHandler:
             root_ca_key=self.ca_key,
             rev_handler=self.rev_handler,
             password=self.pre_shared_secret,
-            enforce_lwcmp=True,
+            enforce_lwcmp=True if profile.lightweight is None else profile.lightweight,
             prot_enc_cert=prot_enc_cert,
             prot_enc_key=prot_enc_key,
             crl_url=self.url_data.crl_url,
@@ -1582,6 +1588,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Mock CA server")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="The host address, is set to 0.0.0.0 for docker.")
     parser.add_argument("--port", type=int, default=5000, help="The port to run the server on.")
+    parser.add_argument("--profile-file", type=Path, help="YAML CMP profile (defaults to config/YamlVariables.yaml).")
     parser.add_argument(
         "--allow-same-key",
         action="store_true",
@@ -1590,6 +1597,10 @@ if __name__ == "__main__":
     )
 
     args = parser.parse_args()
+    try:
+        configure_cmp_profile(args.profile_file)
+    except ValueError as exc:
+        parser.error(str(exc))
     handler = CAHandler(
         ca_cert=None,
         ca_key=None,
@@ -1603,4 +1614,4 @@ if __name__ == "__main__":
     root_cert_der = asn1utils.encode_to_der(handler.ca_cert)
     print(f"Root CA certificate (Base64 DER): {base64.b64encode(root_cert_der).decode('ascii')}") # noqa: T201
 
-    app.run(host=args.host, port=args.port, debug=True)
+    app.run(host=args.host, port=args.port, use_reloader=False)

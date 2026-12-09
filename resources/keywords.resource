@@ -7,6 +7,7 @@
 Documentation       Keywords are often used for testing.
 
 Resource            ../config/${ENVIRONMENT}.resource
+Resource            profile.resource
 # Resource    ../config/local.resource
 Library             Collections
 Library             DateTime
@@ -23,7 +24,7 @@ Library             ../resources/keyutils.py
 Library             ../resources/certbuildutils.py
 Library             ../resources/protectionutils.py
 Library             ../resources/extra_issuing_logic.py
-Library             resources.profile_config
+
 Library             ../resources/general_msg_utils.py
 Library             ../pq_logic/hybrid_issuing.py
 Library             ../pq_logic/pq_verify_logic.py
@@ -31,6 +32,7 @@ Library             ../pq_logic/pq_verify_logic.py
 
 *** Variables ***
 ${ENVIRONMENT}          cloudpki
+
 # ${ENVIRONMENT}    local
 
 # This variable is a collector of nonces that the server sent back to us throughout all the tests. In the end we use
@@ -57,11 +59,9 @@ Set Up Test Suite
     ...                `ISSUED_KEY` and `ISSUED_CERT` are issued with the **MUST** be set default certificate and key.
     ...                If this behaviour is not wanted, the `ISSUED_KEY` and `ISSUED_CERT` can be set in the
     ...                configuration file, and will then be loaded from there.
-    ...                Selects `${CMP_PROFILE}` and exposes it as `${PROFILE}`.
+    ...                Activates the selected CMP profile before any messages are built.
     [Tags]    setup
-    ${CMP_PROFILE}=    Get Variable Value    ${CMP_PROFILE}    cmp
-    ${selected_profile}=    Set CMP Profile    ${CMP_PROFILE}
-    VAR    ${PROFILE}=    ${selected_profile}    scope=SUITE
+    Configure Suite CMP Profile
     IF  '${ISSUED_KEY}' == '${None}'
         Initialize PQ Cert And Key Variables
         ${issued_key}=    Generate Default Key

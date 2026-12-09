@@ -1,0 +1,120 @@
+# SPDX-FileCopyrightText: Copyright 2026 Siemens AG
+# SPDX-License-Identifier: Apache-2.0
+
+"""Regression tests for the profile-independent and selected-profile contracts."""
+
+import unittest
+from contextlib import contextmanager
+from dataclasses import replace
+from unittest.mock import patch
+
+from resources import ca_ra_utils, checkutils, cmputils, profile_config
+from resources.exceptions import BadRequest, BadSenderNonce
+from resources.general_msg_utils import build_cmp_general_message
+
+
+@contextmanager
+def different_sizes():
+    """Use distinct nonce and transaction-ID sizes without relying on a sector profile."""
+    previous = profile_config.get_active_profile()
+    profile = replace(previous, name="different-sizes", nonce_size=24, tx_id_size=20, max_nonce_size=28)
+    with patch.object(profile_config, "_active_profile", profile):
+        yield
+
+
+class TestCMPProfileBehavior(unittest.TestCase):
+    """Exercise the shared message paths that consume a selected profile."""
+
+    def test_request_validator_uses_selected_sizes(self):
+        """GIVEN a request generated under a profile with different field sizes.
+        WHEN the CA's shared request validator checks it.
+        THEN it accepts those sizes and rejects a default-sized sender nonce.
+        """
+        with different_sizes():
+            good = build_cmp_general_message(add_messages="get_cert_template")
+            checkutils.validate_request_message_nonces_and_tx_id(good)
+            cmputils.patch_sendernonce(good, sender_nonce=b"n" * 16)
+            with self.assertRaises(BadSenderNonce):
+                checkutils.validate_request_message_nonces_and_tx_id(good)
+
+    def test_nested_patch_uses_both_selected_sizes(self):
+        """GIVEN a nested request that needs fresh outer fields.
+        WHEN the outer header is patched.
+        THEN the ID and nonce use their own configured sizes.
+        """
+        with different_sizes():
+            inner = build_cmp_general_message(add_messages="get_cert_template")
+            nested = cmputils.build_nested_pkimessage(other_messages=[inner])
+            nested = cmputils.patch_pkimessage_header_with_other_message(nested, for_nested=True)
+            self.assertEqual(len(nested["header"]["transactionID"].asOctets()), 20)
+            self.assertEqual(len(nested["header"]["senderNonce"].asOctets()), 24)
+            self.assertNotEqual(nested["header"]["transactionID"], inner["header"]["transactionID"])
+            cmputils.patch_sendernonce(nested, sender_nonce=b"x" * 28)
+            checkutils.validate_nested_message_unique_nonces_and_ids(nested, check_recip_nonce=False, check_length=True)
+            cmputils.patch_sendernonce(nested, sender_nonce=b"x" * 29)
+            with self.assertRaises(BadSenderNonce):
+                checkutils.validate_nested_message_unique_nonces_and_ids(
+                    nested, check_recip_nonce=False, check_length=True
+                )
+
+    def test_fresh_exchange_nonce_keeps_transaction_binding(self):
+        """GIVEN a response with distinct configured ID and nonce sizes.
+        WHEN a follow-up extracts the exchange fields with a fresh nonce.
+        THEN it generates a nonce at the configured size and preserves both echoes.
+        """
+        with different_sizes():
+            response = cmputils.prepare_pki_message(transaction_id=b"t" * 20, sender_nonce=b"s" * 24)
+            fields = cmputils.extract_fields_for_exchange(response, use_fresh_nonce=True)
+            self.assertEqual(len(fields["sender_nonce"]), 24)
+            self.assertEqual(fields["recip_nonce"], b"s" * 24)
+            self.assertEqual(fields["transaction_id"], b"t" * 20)
+
+    def test_explicit_nonce_security_argument_remains_in_bits(self):
+        """GIVEN an exchange with matching 16-byte nonces.
+        WHEN callers explicitly request 128 bits or 192 bits.
+        THEN the first succeeds and the second fails the length requirement.
+        """
+        request = cmputils.prepare_pki_message(sender_nonce=b"n" * 16)
+        response = cmputils.prepare_pki_message(sender_nonce=b"s" * 16, recip_nonce=b"n" * 16)
+        checkutils.validate_sender_and_recipient_nonce(response, request, nonce_sec=128)
+        with self.assertRaisesRegex(checkutils.BadRecipientNonce, "192 bits"):
+            checkutils.validate_sender_and_recipient_nonce(response, request, nonce_sec=192)
+
+    def test_ca_response_uses_the_selected_nonce_size(self):
+        """GIVEN an initial request generated under a 24-byte nonce profile.
+        WHEN the CA creates its response header fields.
+        THEN its fresh nonce is 24 bytes and the recipient nonce echoes the request.
+        """
+        with different_sizes():
+            request = cmputils.prepare_pki_message()
+            fields = ca_ra_utils.set_ca_header_fields(request, {})
+            self.assertEqual(len(fields["sender_nonce"]), 24)
+            self.assertEqual(fields["recip_nonce"], request["header"]["senderNonce"].asOctets())
+
+    def test_one_known_certificate_profile_for_one_request(self):
+        """GIVEN a certificate template query for one known profile.
+        WHEN the builder's output is DER round-tripped and validated.
+        THEN the positive request passes and an additional profile is rejected.
+        """
+        message = build_cmp_general_message(add_messages="get_cert_template")
+        good = cmputils.parse_pkimessage(cmputils.encoder.encode(cmputils.patch_generalinfo(message, cert_profile="base")))
+        self.assertTrue(good["header"]["generalInfo"].isValue)
+        checkutils.validate_cert_profile_for_ca(good, cert_profiles=["base"])
+        message = build_cmp_general_message(add_messages="get_cert_template")
+        bad = cmputils.patch_generalinfo(message, cert_profile="base", neg_info_value=True)
+        bad = cmputils.parse_pkimessage(cmputils.encoder.encode(bad))
+        with self.assertRaisesRegex(BadRequest, "more.*profile"):
+            checkutils.validate_cert_profile_for_ca(bad, cert_profiles=["base"])
+
+    def test_cert_profile_is_not_a_lightweight_ca_certs_option(self):
+        """GIVEN a Lightweight CMP general message requesting CA certificates.
+        WHEN a certificate profile is present in its DER header.
+        THEN the certificate profile is rejected because this is not a template query.
+        """
+        profile = replace(profile_config.get_active_profile(), lightweight=True)
+        message = build_cmp_general_message(add_messages="get_ca_certs")
+        message = cmputils.patch_generalinfo(message, cert_profile="base")
+        message = cmputils.parse_pkimessage(cmputils.encoder.encode(message))
+        with patch.object(profile_config, "_active_profile", profile):
+            with self.assertRaisesRegex(BadRequest, "certificate request template"):
+                checkutils.validate_cert_profile_for_ca(message, cert_profiles=["base"])

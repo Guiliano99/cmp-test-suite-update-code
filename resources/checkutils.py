@@ -13,7 +13,7 @@ such as `caPubs`, based on the response body requirements.
 import copy
 import datetime
 import logging
-from typing import Dict, List, Optional, Tuple, Type, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 import pyasn1.error
 from cryptography.exceptions import InvalidSignature
@@ -46,9 +46,7 @@ from resources.exceptions import (
     BadTime,
     BadValueBehavior,
     BodyRelevantError,
-    CMPTestSuiteError,
 )
-from resources.profile_config import get_active_profile
 from resources.oid_mapping import (
     get_hash_from_oid,
 )
@@ -61,6 +59,7 @@ from resources.oidutils import (
     RSASSA_PSS_OID_2_NAME,
     id_KemBasedMac,
 )
+from resources.profile_config import get_active_profile
 from resources.suiteenums import ProtectedType
 from resources.typingutils import Strint
 
@@ -1248,8 +1247,7 @@ def validate_cert_profile_for_ca(  # noqa D417 undocumented-param
     Arguments:
     ---------
         - `pki_message`: The PKIMessage object containing the `certProfile` field, inside the `generalInfo` field.
-        - `cert_profiles`: The list of `certProfile` to validate against. If `None`, the function will
-        not perform any validation. If provided will add `""` to the list of profiles. Defaults to `None`.
+        - `cert_profiles`: Optional allowlist of certificate profile names. If absent, only the wire form is checked.
 
     Raises:
     ------
@@ -1288,13 +1286,21 @@ def validate_cert_profile_for_ca(  # noqa D417 undocumented-param
     if len(profiles) == 0:
         raise BadRequest("The `certProfile` structure must contain at least one profile.")
 
-    if len(profiles) == _get_cert_profile_msg_size(pki_message):
-        raise BadRequest("The `certProfile` structure must not contain the same profile multiple times.")
+    if len(profiles) > _get_cert_profile_msg_size(pki_message):
+        raise BadRequest("The `certProfile` structure contains more profile names than request entries.")
+
+    if get_active_profile().lightweight is True:
+        if msg_type == "genm" and (
+            len(pki_message["body"]["genm"]) != 1
+            or pki_message["body"]["genm"][0]["infoType"] != rfc9480.id_it_certReqTemplate
+        ):
+            raise BadRequest("Lightweight CMP permits `certProfile` in genm only for a certificate request template.")
+        if len(profiles) != 1 or not str(profiles[0]):
+            raise BadRequest("Lightweight CMP `certProfile` must contain one certificate profile name.")
 
     if cert_profiles is not None:
-        cert_profiles.append("")
         for profile in profiles:
-            if profile.prettyPrint() not in cert_profiles:
+            if str(profile) and str(profile) not in cert_profiles:
                 raise BadRequest(f"The `certProfile` {profile} is not known to the CA!")
 
 
@@ -1428,16 +1434,8 @@ def check_message_time_field(
         logging.info("The time difference was: %.2f seconds, which is within the allowed interval.", time_diff)
 
 
-def _apply_min_nonce_sec(nonce_sec: Strint) -> int:
-    profile_min = get_active_profile().min_nonce_sec
-    nonce_sec = convertutils.str_to_int(nonce_sec)
-    if profile_min is not None:
-        nonce_sec = max(profile_min, nonce_sec)
-    return nonce_sec
-
-
 def validate_sender_and_recipient_nonce(  # noqa D417 undocumented-param
-    response: PKIMessageTMP, request: PKIMessageTMP, nonce_sec: Strint = 16
+    response: PKIMessageTMP, request: PKIMessageTMP, nonce_sec: Strint = 128
 ) -> None:
     """Check the sender and recipient nonce in the response and request messages.
 
@@ -1449,8 +1447,8 @@ def validate_sender_and_recipient_nonce(  # noqa D417 undocumented-param
     ---------
          - `response`: The PKI response message containing the recipient nonce.
          - `request`: The PKI request message containing the sender nonce.
-         - `nonce_sec`: The minimum required security size for the nonce in bytes.
-         Defaults to `128`. The Value cannot be set lower.
+         - `nonce_sec`: The minimum requested nonce length in bits (default 128).
+         The selected profile can impose a higher minimum or a maximum length.
 
     Raises:
     ------
@@ -1472,20 +1470,21 @@ def validate_sender_and_recipient_nonce(  # noqa D417 undocumented-param
     if not response["header"]["senderNonce"].isValue:
         raise BadSenderNonce("The `senderNonce` was not set inside the request message.")
 
-    recip_nonce = response["header"]["recipNonce"].asOctets()
-    nonce_sec = _apply_min_nonce_sec(nonce_sec)
-    if len(bytearray(recip_nonce)) < nonce_sec:
-        raise BadRecipientNonce(f"The `recipNonce` in the response is shorter than the required {nonce_sec} bytes.")
+    profile = get_active_profile()
+    min_bits = max(convertutils.str_to_int(nonce_sec), (profile.min_nonce_sec or 0) * 8)
 
+    def _check_length(field: str, error: type[BadRecipientNonce] | type[BadSenderNonce]) -> None:
+        length = len(response["header"][field].asOctets())
+        if length * 8 < min_bits:
+            raise error(f"The `{field}` in the response is shorter than the required {min_bits} bits.")
+        if profile.max_nonce_size is not None and length > profile.max_nonce_size:
+            raise error(f"The `{field}` exceeds the maximum of {profile.max_nonce_size} bytes.")
+
+    _check_length("recipNonce", BadRecipientNonce)
     sender_nonce = request["header"]["senderNonce"].asOctets()
     if sender_nonce != response["header"]["recipNonce"].asOctets():
         raise BadRecipientNonce("The `senderNonce` in the request does not match the `recipNonce` in the response.")
-
-    recip_nonce = response["header"]["senderNonce"].asOctets()
-
-    nonce_sec = _apply_min_nonce_sec(nonce_sec)
-    if len(bytearray(recip_nonce)) < nonce_sec:
-        raise BadSenderNonce(f"The `senderNonce` in the response is shorter than the required {nonce_sec} bytes.")
+    _check_length("senderNonce", BadSenderNonce)
 
 
 @keyword(name="Validate transactionID")
@@ -1519,8 +1518,9 @@ def validate_transaction_id(  # noqa D417 undocumented-param
 
     transaction_id = response["header"]["transactionID"].asOctets()
 
-    if len(transaction_id) != get_active_profile().tx_id_size:
-        raise BadRequest("The `transactionID` must be 128 bits long.")
+    size = get_active_profile().tx_id_size
+    if len(transaction_id) != size:
+        raise BadRequest(f"The `transactionID` must be {size * 8} bits long.")
 
     if request is not None:
         our_id = request["header"]["transactionID"].asOctets()
@@ -2139,16 +2139,14 @@ def validate_nested_message_unique_nonces_and_ids(  # noqa D417 undocumented-par
     if check_recip_nonce and not _is_unique(nested_recip_nonces):
         raise BadRecipientNonce("The recipNonces among nested messages are not unique.")
 
-    def _ensure_length(value_list: List[bytes], field_name: str, exc: Type[CMPTestSuiteError], expected_size: int):
-        """Check if the length of the values in the list matches the expected size."""
-        for val in value_list:
-            if len(val) != expected_size:
-                raise exc(f"One of the {field_name} values is not {expected_size * 8} bits long.")
-
     if check_length:
-        _ensure_length(ids, "transactionID", BadRequest, get_active_profile().tx_id_size)
-        _ensure_length(nested_sender_nonces, "senderNonce", BadSenderNonce, get_active_profile().nonce_size)
-        _ensure_length(nested_recip_nonces, "recipNonce", BadRecipientNonce, get_active_profile().nonce_size)
+        profile = get_active_profile()
+        if any(len(value) != profile.tx_id_size for value in ids):
+            raise BadRequest(f"A nested transactionID is not {profile.tx_id_size} bytes long.")
+        if any(not profile.allows_nonce_length(len(value)) for value in nested_sender_nonces):
+            raise BadSenderNonce("A nested senderNonce length does not match the CMP profile.")
+        if any(not profile.allows_nonce_length(len(value)) for value in nested_recip_nonces):
+            raise BadRecipientNonce("A nested recipNonce length does not match the CMP profile.")
 
 
 def validate_add_protection_tx_id_and_nonces(  # noqa D417 undocumented-param
@@ -2238,16 +2236,14 @@ def validate_add_protection_tx_id_and_nonces(  # noqa D417 undocumented-param
         if outer_recip_set:
             raise BadRecipientNonce("The `recipNonce` is set for the outer body")
 
-    def _ensure_length(value: bytes, field_name: str, exc: Type[CMPTestSuiteError], expected_size: int):
-        """Check if the value matches the expected size."""
-        if value is not None and len(value) != expected_size:
-            raise exc(f"The inner `{field_name}` value is not {expected_size * 8} bits long.")
-
     if check_length:
-        _ensure_length(inner_tx_id, "transactionID", BadRequest, get_active_profile().tx_id_size)
-        _ensure_length(outer_sender_nonce, "senderNonce", BadSenderNonce, get_active_profile().nonce_size)
-        if recip_nonce is not None:
-            _ensure_length(recip_nonce, "recipNonce", BadRecipientNonce, get_active_profile().nonce_size)
+        profile = get_active_profile()
+        if len(inner_tx_id) != profile.tx_id_size:
+            raise BadRequest(f"The inner transactionID is not {profile.tx_id_size} bytes long.")
+        if not profile.allows_nonce_length(len(outer_sender_nonce)):
+            raise BadSenderNonce("The outer senderNonce length does not match the CMP profile.")
+        if recip_nonce is not None and not profile.allows_nonce_length(len(recip_nonce)):
+            raise BadRecipientNonce("The recipNonce length does not match the CMP profile.")
 
 
 def validate_cross_certification_response(  # noqa D417 undocumented-param
@@ -2332,12 +2328,13 @@ def _validate_cert_conf_nonces_and_tx_id(
     recip_nonce = request["header"]["recipNonce"].asOctets()
 
     if check_length:
-        if len(tx_id) != get_active_profile().tx_id_size:
-            raise BadRequest("The transaction ID was not 16 bytes long.")
-        if len(sender_nonce) != get_active_profile().nonce_size:
-            raise BadSenderNonce("The sender nonce was not 16 bytes long.")
-        if len(recip_nonce) != get_active_profile().nonce_size:
-            raise BadRecipientNonce("The recipient nonce was not 16 bytes long.")
+        profile = get_active_profile()
+        if len(tx_id) != profile.tx_id_size:
+            raise BadRequest(f"The transaction ID was not {profile.tx_id_size} bytes long.")
+        if not profile.allows_nonce_length(len(sender_nonce)):
+            raise BadSenderNonce("The sender nonce length does not match the CMP profile.")
+        if not profile.allows_nonce_length(len(recip_nonce)):
+            raise BadRecipientNonce("The recipient nonce length does not match the CMP profile.")
 
     if request["header"]["recipNonce"].asOctets() != response["header"]["senderNonce"].asOctets():
         raise BadRecipientNonce("The `recipNonce` does not match the servers `senderNonce`")
@@ -2355,7 +2352,7 @@ def validate_request_message_nonces_and_tx_id(  # noqa D417 undocumented-param
     """Validate the nonces and the `transactionID` of a `PKIMessage` send by a Client.
 
     The `transactionID` and `senderNonce` must be set, and the `recipNonce` must not be set.
-    The `transactionID` and `senderNonce` must be 16 bytes long.
+    The `transactionID` and `senderNonce` lengths must match the selected CMP profile.
 
     Arguments:
     ---------
@@ -2392,10 +2389,11 @@ def validate_request_message_nonces_and_tx_id(  # noqa D417 undocumented-param
     if request["header"]["recipNonce"].isValue:
         raise BadRecipientNonce("The recipient nonce was set.")
 
-    if len(tx_id) != 16:
-        raise BadRequest("The transaction ID was not 16 bytes long.")
-    if len(sender_nonce) != 16:
-        raise BadSenderNonce("The sender nonce was not 16 bytes long.")
+    profile = get_active_profile()
+    if len(tx_id) != profile.tx_id_size:
+        raise BadRequest(f"The transaction ID was not {profile.tx_id_size} bytes long.")
+    if not profile.allows_nonce_length(len(sender_nonce)):
+        raise BadSenderNonce("The sender nonce length does not match the CMP profile.")
 
 
 def _validate_body_types_nested(

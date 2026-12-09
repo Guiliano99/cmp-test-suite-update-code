@@ -1,0 +1,107 @@
+# SPDX-FileCopyrightText: Copyright 2026 Siemens AG
+# SPDX-License-Identifier: Apache-2.0
+
+"""Check startup configuration at the Python and Robot boundaries."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from robot.api import TestSuite as RobotTestSuite
+
+from resources import profile_config
+
+ROOT = Path(__file__).resolve().parents[3]
+CUSTOM = """CMP_PROFILE_SETTINGS:
+  name: lab
+  nonce_size: 24
+  tx_id_size: 20
+  max_nonce_size: 28
+  lightweight: true
+  enforce_rfc9481: true
+"""
+
+
+class TestCMPProfileConfig(unittest.TestCase):
+    """Validate file selection, schema, and process-local configuration."""
+
+    def test_python_default_outside_repo_without_robot_import(self):
+        """GIVEN standalone Python launched from another working directory.
+        WHEN the default profile is requested.
+        THEN it loads the shipped default and does not import Robot Framework.
+        """
+        code = (
+            "import sys; from resources.profile_config import get_active_profile; "
+            "p = get_active_profile(); print(p.name, p.nonce_size, p.tx_id_size, 'robot' in sys.modules)"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-c", code], cwd=directory, env={**os.environ, "PYTHONPATH": str(ROOT)},
+                text=True, capture_output=True, check=True, timeout=15,
+            )
+        self.assertEqual(result.stdout.strip(), "cmp 16 16 False")
+
+    def test_explicit_profile_file_keeps_independent_fields(self):
+        """GIVEN a YAML profile with distinct nonce and transaction-ID sizes.
+        WHEN a standalone consumer loads that file.
+        THEN it gets both sizes, the upper bound, and the algorithm toggle.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lab profile.yaml"
+            path.write_text(CUSTOM, encoding="utf-8")
+            profile = profile_config.load_cmp_profile(path)
+        self.assertEqual((profile.name, profile.nonce_size, profile.tx_id_size), ("lab", 24, 20))
+        self.assertTrue(profile.enforce_rfc9481)
+        self.assertTrue(profile.allows_nonce_length(28))
+        self.assertFalse(profile.allows_nonce_length(29))
+        self.assertFalse(profile.allows_nonce_length(23))
+
+    def test_robot_native_file_and_policy_match_python(self):
+        """GIVEN an explicit YAML file whose path contains a space.
+        WHEN Robot imports the native variable file and configures the suite.
+        THEN Robot's active file, both policy flags, and Python's header sizes agree.
+        """
+        suite = RobotTestSuite.from_string(f"""*** Settings ***
+Resource    {ROOT / "resources/profile.resource"}
+Suite Setup    Configure Suite CMP Profile
+
+*** Test Cases ***
+Explicit Profile Is Active
+    Should Be Equal    ${{PROFILE.name}}    lab
+    Should Be Equal As Integers    ${{PROFILE.tx_id_size}}    20
+    Should Be True    $LWCMP is True and $ENFORCE_RFC9481 is True
+""")
+        original = profile_config.get_active_profile()
+        self.addCleanup(profile_config._activate, original)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lab profile.yaml"
+            path.write_text(CUSTOM, encoding="utf-8")
+            options = {"output": None, "log": None, "report": None, "console": "none"}
+            result = suite.run(variable=[f"CMP_PROFILE_FILE:{path}"], **options)
+            self.assertEqual(result.return_code, 0, result.suite.tests[0].message)
+            self.assertEqual(profile_config.get_active_profile(), profile_config.load_cmp_profile(path))
+            tampered = "CMP_PROFILE_SETTINGS:{'name': 'wrong', 'nonce_size': 24, 'tx_id_size': 20}"
+            result = suite.run(variable=[f"CMP_PROFILE_FILE:{path}", tampered], **options)
+            self.assertNotEqual(result.return_code, 0)
+            self.assertIn("does not match the selected CMP profile file", result.suite.tests[0].message)
+
+    def test_invalid_explicit_file_does_not_fall_back(self):
+        """GIVEN missing, malformed, or ambiguous explicit profile files.
+        WHEN a consumer tries to activate each file.
+        THEN activation fails and the previously configured profile is unchanged.
+        """
+        original = profile_config.get_active_profile()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "invalid.yaml"
+            with self.assertRaisesRegex(ValueError, "invalid.yaml"):
+                profile_config.configure_cmp_profile(path)
+            for raw in ("[invalid", CUSTOM.replace("nonce_size: 24", "nonce_size: true"),
+                        CUSTOM + "  tx_id_size: 21\n", CUSTOM + "  typo: true\n"):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "invalid.yaml"):
+                        profile_config.configure_cmp_profile(path)
+        self.assertIs(profile_config.get_active_profile(), original)

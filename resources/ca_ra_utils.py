@@ -91,6 +91,7 @@ from resources.oid_mapping import (
     sha_alg_name_to_oid,
 )
 from resources.oidutils import CURVE_OID_2_NAME, id_KemBasedMac
+from resources.profile_config import get_active_profile
 from resources.suiteenums import InvalidOneAsymKeyType, KeySaveType
 from resources.typingutils import (
     CAResponse,
@@ -2227,12 +2228,10 @@ def set_ca_header_fields(request: PKIMessageTMP, kwargs: dict) -> dict:
         logging.debug("No `senderKID` value set in the request header.")
 
     kwargs["recip_nonce"] = kwargs.get("recip_nonce") or request["header"]["senderNonce"].asOctets()
-    alt_nonce = (
-        os.urandom(16) if not request["header"]["recipNonce"].isValue else request["header"]["recipNonce"].asOctets()
-    )
-
-    if not kwargs.get("use_fresh_nonce", True):
-        alt_nonce = os.urandom(16)
+    if request["header"]["recipNonce"].isValue and kwargs.get("use_fresh_nonce", True):
+        alt_nonce = request["header"]["recipNonce"].asOctets()
+    else:
+        alt_nonce = os.urandom(get_active_profile().nonce_size)
 
     kwargs["sender_nonce"] = kwargs.get("sender_nonce") or alt_nonce
     kwargs["transaction_id"] = kwargs.get("transaction_id") or request["header"]["transactionID"].asOctets()
@@ -2501,7 +2500,7 @@ def _build_ca_cert_response_body(
     if body_name is None:
         raise ValueError("The `body_name` must be set to build a CA certificate response body.")
 
-    kwargs["sender_nonce"] = kwargs.get("sender_nonce") or os.urandom(16)
+    kwargs["sender_nonce"] = kwargs.get("sender_nonce") or os.urandom(get_active_profile().nonce_size)
     body = prepare_ca_body(body_name=body_name, responses=responses, ca_pubs=kwargs.get("ca_pubs"))
     pki_message = cmputils.prepare_pki_message(**kwargs)
     pki_message["body"] = body
@@ -2653,7 +2652,7 @@ def build_cp_cmp_message(  # noqa: D417 Missing argument descriptions in the doc
     if responses is None:
         raise ValueError("No responses provided to build a CA CMP message.")
 
-    kwargs["sender_nonce"] = kwargs.get("sender_nonce") or os.urandom(16)
+    kwargs["sender_nonce"] = kwargs.get("sender_nonce") or os.urandom(get_active_profile().nonce_size)
     body = prepare_ca_body("cp", responses=responses, ca_pubs=kwargs.get("ca_pubs"))
     pki_message = cmputils.prepare_pki_message(**kwargs)
     pki_message["body"] = body
@@ -2823,7 +2822,7 @@ def build_ip_cmp_message(  # noqa: D417 Missing argument descriptions in the doc
         )
 
     body = prepare_ca_body("ip", responses=responses, ca_pubs=ca_pubs)
-    kwargs["sender_nonce"] = kwargs.get("sender_nonce") or os.urandom(16)
+    kwargs["sender_nonce"] = kwargs.get("sender_nonce") or os.urandom(get_active_profile().nonce_size)
     pki_message = cmputils.prepare_pki_message(exclude_fields=exclude_fields, **kwargs)
     pki_message["body"] = body
     return pki_message, certs or []  # type: ignore
@@ -4032,7 +4031,7 @@ def build_kup_from_kur(  # noqa: D417 undocumented-param
     responses = prepare_cert_response(cert=cert, cert_req_id=kwargs.get("cert_req_id", 0))
     body = prepare_ca_body(body_name="kup", responses=responses, ca_pubs=kwargs.get("ca_pubs"))
 
-    kwargs["recip_nonce"] = kwargs.get("recip_nonce") or os.urandom(16)
+    kwargs["recip_nonce"] = kwargs.get("recip_nonce") or os.urandom(get_active_profile().nonce_size)
     pki_message = cmputils.prepare_pki_message(**kwargs)
     pki_message["body"] = body
     return pki_message, [cert]

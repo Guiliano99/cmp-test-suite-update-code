@@ -3169,7 +3169,7 @@ def _patch_nested_pkimessage(target: PKIMessageTMP, exclude_fields: List[str]) -
             if entry["header"]["transactionID"].isValue:
                 ids.append(entry["header"]["transactionID"].asOctets())
 
-        val = _gen_unique_byte_seq(ids)
+        val = _gen_unique_byte_seq(ids, size_num=get_active_profile().tx_id_size)
         target = patch_transaction_id(target, new_id=val)
 
     nonces = []
@@ -3310,7 +3310,7 @@ def extract_fields_for_exchange(
             sender_nonce = other_msg["header"]["recipNonce"].asOctets()
 
         else:
-            sender_nonce = os.urandom(16)
+            sender_nonce = os.urandom(get_active_profile().nonce_size)
         field_name = "sender_nonce" if for_py_functions else "senderNonce"
         extracted_fields[field_name] = sender_nonce
 
@@ -4156,7 +4156,6 @@ def _prepare_generalinfo(
             # MUST be present in the same size as either `GenMsgContent` or `CertReqMsg`.
             value.append(char.UTF8String(modify_random_str(cert_profile)))
 
-        value.append(cert_profile)
         cert_profile_obj["infoType"] = rfc9480.id_it_certProfile
         cert_profile_obj["infoValue"] = value
         general_info_wrapper.append(cert_profile_obj)
@@ -4333,7 +4332,7 @@ def patch_transaction_id(  # noqa D417 undocumented-param
     if isinstance(pki_message, bytes):
         pki_message = parse_pkimessage(pki_message)
 
-    new_id = new_id or os.urandom(16)
+    new_id = new_id or os.urandom(get_active_profile().tx_id_size)
     new_id = convertutils.str_to_bytes(new_id)
 
     if prefix:
@@ -4539,7 +4538,7 @@ def patch_recipnonce(  # noqa D417 undocumented-param
 ) -> PKIMessageTMP:
     """Patch the `recipNonce` field in a `PKIMessage` header.
 
-    If `recip_nonce` is not provided, generates fresh automatically a random 16-byte long nonce.
+    If `recip_nonce` is not provided, generate a nonce using the selected profile's size.
     It Can be used to set the recipient for the first message transaction which is not allowed,
     according to rfc9483 Section 3.5 and 3.1.
 
@@ -4565,7 +4564,7 @@ def patch_recipnonce(  # noqa D417 undocumented-param
 
     """
     if recip_nonce is None:
-        recip_nonce = os.urandom(16)
+        recip_nonce = os.urandom(get_active_profile().nonce_size)
 
     recip_nonce = convertutils.str_to_bytes(recip_nonce)
     msg_to_patch["header"]["recipNonce"] = univ.OctetString(recip_nonce).subtype(
@@ -4684,10 +4683,10 @@ def patch_generalinfo(  # noqa D417 undocumented-param
 
     Notes:
     -----
-        - If neither `confirm_wait_time` nor `implicit_confirm` is set, the function returns the message unaltered.
+        - If none of `confirm_wait_time`, `implicit_confirm` or `cert_profile` is set, leave the message unaltered.
 
     """
-    if confirm_wait_time is None and not implicit_confirm:
+    if confirm_wait_time is None and not implicit_confirm and cert_profile is None:
         return msg_to_patch
 
     msg_to_patch["header"]["generalInfo"] = _prepare_generalinfo(

@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: Copyright 2026 Siemens AG
+# SPDX-License-Identifier: Apache-2.0
+# Legacy experimental preset; not a 3GPP conformance profile.
+CMP_PROFILE_SETTINGS:
+  name: gppcmp
+  nonce_size: 4096
+  tx_id_size: 16
+  min_nonce_sec: 16
+  max_nonce_size: null

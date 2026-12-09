@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright 2026 Siemens AG
+# SPDX-License-Identifier: Apache-2.0
+CMP_PROFILE_SETTINGS:
+  name: cmp
+  datatracker_url: https://datatracker.ietf.org/doc/rfc9810/
+  nonce_size: 16
+  tx_id_size: 16
+  min_nonce_sec: 16
+  max_nonce_size: null
+  lightweight: null
+  enforce_rfc9481: null
