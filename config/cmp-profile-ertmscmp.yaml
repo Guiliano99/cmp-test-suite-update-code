@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Siemens AG
+# SPDX-License-Identifier: Apache-2.0
+# Header sizes of UNISIG SUBSET-146 v4.0.0 (ERTMS/ETCS on-line key management, Baseline 4), Table 5.
+# Only the sizes are applied; the other SUBSET-146 rules are not checked by this preset.
+# senderNonce: "Sender generated 128bit (pseudo-) random data", so exactly 16 bytes.
+# transactionID: the table states no length ("Set by Client, returned by Server"). 16 bytes are
+# generated, as RFC 4210 recommends, and a received ID of any length is accepted.
+CMP_PROFILE_SETTINGS:
+  name: ertmscmp
+  nonce_size: 16
+  max_nonce_size: 16
+  tx_id_size: 16
+  min_tx_id_size: 1
+  min_nonce_sec: 16

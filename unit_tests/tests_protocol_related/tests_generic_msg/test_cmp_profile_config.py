@@ -72,6 +72,7 @@ class TestCMPProfileConfig(unittest.TestCase):
             "cmp": (16, 16, None, None),
             "lwcmp": (16, 16, 16, None),
             "gppcmp": (16, 16, None, 8),
+            "ertmscmp": (16, 16, 16, 1),
             "custom": (16, 16, None, None),
         }
         self.assertEqual(set(profile_config.PROFILES), set(expected))

@@ -92,7 +92,9 @@ For the container entry point, `--profile lwcmp` selects a shipped preset and
 `--profile-file /path/to/profile.yaml` selects a file; `--selftest` passes that
 selection to both processes. Invalid selections fail rather than falling back.
 The legacy `CMP_PROFILE` name is still accepted by Robot for shipped presets.
-`gppcmp` applies only the header sizes of 3GPP TS 33.310; it does not check its other rules.
+The shipped presets are `cmp` (RFC 9810, the default), `lwcmp` (RFC 9483), `gppcmp` (3GPP TS 33.310),
+`ertmscmp` (UNISIG SUBSET-146 v4.0.0) and `custom` (your own values). `gppcmp` and `ertmscmp` apply only
+the header sizes of their specification; they do not check its other rules.
 
 To test your own values, edit `config/cmp-profile-custom.yaml` (each field is explained
 in the file) and select it with `--profile custom`, or with `CMP_PROFILE_FILE` and
