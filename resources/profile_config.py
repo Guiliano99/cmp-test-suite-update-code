@@ -15,6 +15,7 @@ PROFILES = {
     "cmp": DEFAULT_PROFILE_FILE,
     "lwcmp": CONFIG_DIR / "cmp-profile-lwcmp.yaml",
     "gppcmp": CONFIG_DIR / "cmp-profile-gppcmp.yaml",
+    "custom": CONFIG_DIR / "cmp-profile-custom.yaml",
 }
 _PROFILE_KEY = "CMP_PROFILE_SETTINGS"
 

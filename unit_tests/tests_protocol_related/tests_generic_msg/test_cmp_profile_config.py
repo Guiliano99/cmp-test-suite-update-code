@@ -59,6 +59,23 @@ class TestCMPProfileConfig(unittest.TestCase):
         self.assertFalse(profile.allows_nonce_length(29))
         self.assertFalse(profile.allows_nonce_length(23))
 
+    def test_shipped_profiles_have_the_sizes_of_their_specification(self):
+        """Check each shipped profile against the specification it names.
+
+        GIVEN every shipped CMP profile.
+        WHEN its file is loaded.
+        THEN it carries its preset name and the header sizes in bytes of that specification.
+        """
+        # RFC 9810 and RFC 4210 (typically 128 bits), RFC 9483 (exactly 128 bits), TS 33.310 (RFC 4210 sizes).
+        expected = {"cmp": (16, 16, None), "lwcmp": (16, 16, 16), "gppcmp": (16, 16, None), "custom": (16, 16, None)}
+        self.assertEqual(set(profile_config.PROFILES), set(expected))
+        for name, sizes in expected.items():
+            with self.subTest(profile=name):
+                profile = profile_config.load_cmp_profile(profile_config.PROFILES[name])
+                self.assertEqual(
+                    (profile.name, profile.nonce_size, profile.tx_id_size, profile.max_nonce_size), (name, *sizes)
+                )
+
     def test_robot_native_file_and_policy_match_python(self):
         """GIVEN an explicit YAML file whose path contains a space.
         WHEN Robot imports the native variable file and configures the suite.

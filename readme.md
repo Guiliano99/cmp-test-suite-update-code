@@ -92,7 +92,11 @@ For the container entry point, `--profile lwcmp` selects a shipped preset and
 `--profile-file /path/to/profile.yaml` selects a file; `--selftest` passes that
 selection to both processes. Invalid selections fail rather than falling back.
 The legacy `CMP_PROFILE` name is still accepted by Robot for shipped presets.
-`gppcmp` is an experimental compatibility preset, not a 3GPP conformance profile.
+`gppcmp` applies only the header sizes of 3GPP TS 33.310; it does not check its other rules.
+
+To test your own values, edit `config/cmp-profile-custom.yaml` (each field is explained
+in the file) and select it with `--profile custom`, or with `CMP_PROFILE_FILE` and
+`--profile-file` as above. In a container, mount an edited copy and pass `--profile-file`.
 
 A profile file contains one `CMP_PROFILE_SETTINGS` mapping. `nonce_size` and
 `tx_id_size` are generation sizes in **bytes**. `max_nonce_size` optionally caps

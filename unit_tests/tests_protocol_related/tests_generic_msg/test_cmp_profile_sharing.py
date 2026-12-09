@@ -22,7 +22,7 @@ class TestCMPProfileSharing(unittest.TestCase):
         """Check default and non-default profiles across the Robot/Python seam."""
         original_profile = get_active_profile().name
         try:
-            for name, nonce_size in (("cmp", 16), ("gppcmp", 4096)):
+            for name, nonce_size in (("cmp", 16), ("gppcmp", 16), ("custom", 16)):
                 with self.subTest(profile=name):
                     suite = RobotTestSuite.from_string(
                         f"""*** Settings ***
