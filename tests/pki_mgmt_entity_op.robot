@@ -195,7 +195,7 @@ CA MUST Check If The Nested Batch Message Has A Unique transactionID
     [Tags]    batching    header    negative    nested   batch
     Skip If Cert Or Key Not Set
     ${ids}=    Generate Unique Byte Values    length=3    size=${PROFILE.tx_id_size}
-    VAR    ${ids_dup}=    ${ids}[0]    ${ids}[1]    ${ids}[2]    ${ids}[1]
+    VAR    @{ids_dup}=    ${ids}[0]    ${ids}[1]    ${ids}[2]    ${ids}[1]
     ${nested}=    Generate Protected Nested PKIMessage       ids=${ids_dup}
     ${prot_nested}=    Default Protect With Trusted Cert    ${nested}
     ${response}=    Exchange PKIMessage    ${prot_nested}
@@ -211,7 +211,7 @@ CA MUST Check If The Nested Batch Message Has A Unique senderNonce
     [Tags]    batching    header    negative    nested   batch
     Skip If Cert Or Key Not Set
     ${nonces}=    Generate Unique Byte Values    length=3
-    VAR    ${nonces_dup}=   ${nonces}[0]    ${nonces}[1]    ${nonces}[2]    ${nonces}[1]
+    VAR    @{nonces_dup}=   ${nonces}[0]    ${nonces}[1]    ${nonces}[2]    ${nonces}[1]
     ${nested}=    Generate Protected Nested PKIMessage   nonces=${nonces_dup}
     ${prot_nested}=    Default Protect With Trusted Cert    ${nested}
     ${response}=    Exchange PKIMessage    ${prot_nested}
