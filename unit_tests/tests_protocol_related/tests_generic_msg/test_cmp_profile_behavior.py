@@ -9,8 +9,10 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from resources import ca_ra_utils, checkutils, cmputils, profile_config
+from resources.certbuildutils import build_csr
 from resources.exceptions import BadRequest, BadSenderNonce
 from resources.general_msg_utils import build_cmp_general_message
+from resources.keyutils import generate_key
 
 
 @contextmanager
@@ -20,6 +22,21 @@ def different_sizes():
     profile = replace(previous, name="different-sizes", nonce_size=24, tx_id_size=20, max_nonce_size=28)
     with patch.object(profile_config, "_active_profile", profile):
         yield
+
+
+@contextmanager
+def zero_first_recip_nonce(**changes):
+    """Use the 3GPP rule for a first message's recipNonce, optionally with other profile changes."""
+    previous = profile_config.get_active_profile()
+    profile = replace(previous, name="zero-recip-nonce", first_msg_recip_nonce="zero", **changes)
+    with patch.object(profile_config, "_active_profile", profile):
+        yield
+
+
+def recip_nonce_of(message):
+    """Return the recipNonce of a message, or None if the field is absent."""
+    field = message["header"]["recipNonce"]
+    return field.asOctets() if field.isValue else None
 
 
 class TestCMPProfileBehavior(unittest.TestCase):
@@ -36,6 +53,33 @@ class TestCMPProfileBehavior(unittest.TestCase):
             cmputils.patch_sendernonce(good, sender_nonce=b"n" * 16)
             with self.assertRaises(BadSenderNonce):
                 checkutils.validate_request_message_nonces_and_tx_id(good)
+
+    def test_first_messages_carry_the_profile_recip_nonce(self):
+        """Check the recipNonce of every kind of first message.
+
+        GIVEN the default rule (absent) and the zero rule with a 24-byte nonce size.
+        WHEN an ir, cr, p10cr, rr and genm are built, and a plain header.
+        THEN zero bytes are sent only under the zero rule, an explicit value or an exclusion wins,
+        and a header that is not built for a first message stays free of the field.
+        """
+        key = generate_key("ecdsa")
+        csr = build_csr(signing_key=key, common_name="CN=Hans")
+        builders = {
+            "ir": lambda **kw: cmputils.build_ir_from_key(key, **kw),
+            "cr": lambda **kw: cmputils.build_cr_from_key(key, **kw),
+            "p10cr": lambda **kw: cmputils.build_p10cr_from_csr(csr, **kw),
+            "rr": lambda **kw: cmputils.build_cmp_revoke_request(serial_number=1, reason="keyCompromise", **kw),
+            "genm": lambda **kw: build_cmp_general_message(add_messages="get_cert_template", **kw),
+        }
+        for body, build in builders.items():
+            with self.subTest(body=body):
+                self.assertIsNone(recip_nonce_of(build()))
+                with zero_first_recip_nonce(nonce_size=24):
+                    self.assertEqual(recip_nonce_of(build()), bytes(24))
+                    self.assertEqual(recip_nonce_of(build(recip_nonce=b"r" * 24)), b"r" * 24)
+                    self.assertIsNone(recip_nonce_of(build(exclude_fields="recipNonce")))
+        with zero_first_recip_nonce():
+            self.assertIsNone(recip_nonce_of(cmputils.prepare_pki_message()))
 
     def test_nested_patch_uses_both_selected_sizes(self):
         """GIVEN a nested request that needs fresh outer fields.

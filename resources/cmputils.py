@@ -197,7 +197,8 @@ def prepare_pki_message(
                         (e.g., "transactionID,senderKID"). Defaults to None.
     :param transaction_id: A unique identifier for the transaction. Defaults to a random 16-byte value if not provided.
     :param sender_nonce: A unique value for identifying the sender. Defaults to a random 16-byte value if not provided.
-    :param recip_nonce: A unique value used by the recipient to prevent replay attacks. Defaults to None.
+    :param recip_nonce: A unique value used by the recipient to prevent replay attacks. Defaults to None,
+        or to the active profile's `first_msg_recip_nonce` value if `first_message=True` is passed.
     :param implicit_confirm: If True, adds implicit confirmation to the generalInfo field. Defaults to False.
     :param recip_kid: Key identifier for the recipient. Defaults to "CN=CloudPKI-Integration-Test".
     :param sender_kid: Key identifier for the sender. Automatically inferred based on the sender name
@@ -230,6 +231,9 @@ def prepare_pki_message(
         pki_header["senderNonce"] = _prepare_octet_string_field(
             sender_nonce or os.urandom(get_active_profile().nonce_size), 5
         )
+
+    if recip_nonce is None and kwargs.get("first_message"):
+        recip_nonce = get_active_profile().first_msg_recip_nonce_value
 
     if "recipNonce" not in to_exclude and recip_nonce:
         pki_header["recipNonce"] = _prepare_octet_string_field(recip_nonce, 6)
@@ -518,6 +522,7 @@ def build_p10cr_from_csr(  # noqa D417 undocumented-param
 
     """
     pki_message = prepare_pki_message(
+        first_message=True,
         sender=sender,
         recipient=recipient,
         exclude_fields=exclude_fields,
@@ -2395,6 +2400,7 @@ def _prepare_build_cert_req_msgs_pkimessage(
     pvno = _parse_pvno(params.get("pvno"), params.get("for_kga", False))
 
     pki_message = prepare_pki_message(
+        first_message=True,
         sender=sender,
         recipient=recipient,
         exclude_fields=params.get("exclude_fields"),
@@ -4832,6 +4838,7 @@ def build_cmp_revoke_request(  # noqa D417 undocumented-param
     pki_body = rfc4210.PKIBody()
     pki_body["rr"] = rev_req_content
     pki_message = prepare_pki_message(
+        first_message=True,
         sender=sender,
         recipient=recipient,
         exclude_fields=exclude_fields,

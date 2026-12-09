@@ -958,7 +958,7 @@ def build_cmp_general_message(  # noqa D417 undocumented-param
     body_content = _append_messages(messages=messages, body_content=body_content, fill_value=negative, ca_cert=ca_cert)
 
     pki_message = cmputils.prepare_pki_message(
-        sender=sender, recipient=recipient, exclude_fields=exclude_fields, **params
+        sender=sender, recipient=recipient, exclude_fields=exclude_fields, first_message=True, **params
     )
     pki_body = rfc9480.PKIBody()
     pki_body["genm"] = body_content
