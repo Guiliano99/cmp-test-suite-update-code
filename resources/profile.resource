@@ -21,3 +21,18 @@ Configure Suite CMP Profile
     IF    $selected_profile.enforce_rfc9481 is not None
         VAR    ${ENFORCE_RFC9481}    ${selected_profile.enforce_rfc9481}    scope=SUITES
     END
+
+Skip If First recipNonce Is Disregarded
+    [Documentation]    Skip a test that expects the CA to reject a recipNonce in the first message of a transaction
+    ...    (RFC 9483 section 3.1). A profile with `first_msg_recip_nonce: zero` (3GPP TS 33.310) has the CA
+    ...    disregard that value instead.
+    ${profile}=    resources.profile_config.Get Active Profile
+    Skip If    not $profile.rejects_first_msg_recip_nonce
+    ...    The selected profile has the CA disregard the recipNonce of a first message.
+
+Skip If First recipNonce Is Rejected
+    [Documentation]    Skip a test that expects the CA to disregard a recipNonce in the first message of a
+    ...    transaction (3GPP TS 33.310). It only applies to a profile with `first_msg_recip_nonce: zero`.
+    ${profile}=    resources.profile_config.Get Active Profile
+    Skip If    $profile.rejects_first_msg_recip_nonce
+    ...    The selected profile has the CA reject a recipNonce in the first message.

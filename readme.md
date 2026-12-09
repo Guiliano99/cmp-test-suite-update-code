@@ -94,7 +94,8 @@ selection to both processes. Invalid selections fail rather than falling back.
 The legacy `CMP_PROFILE` name is still accepted by Robot for shipped presets.
 The shipped presets are `cmp` (RFC 9810, the default), `lwcmp` (RFC 9483), `gppcmp` (3GPP TS 33.310),
 `ertmscmp` (UNISIG SUBSET-146 v4.0.0) and `custom` (your own values). `gppcmp` and `ertmscmp` apply only
-the header sizes of their specification; they do not check its other rules.
+the header sizes of their specification, plus the first-message `recipNonce` rule for `gppcmp`;
+they do not check its other rules.
 
 To test your own values, edit `config/cmp-profile-custom.yaml` (each field is explained
 in the file) and select it with `--profile custom`, or with `CMP_PROFILE_FILE` and
@@ -103,6 +104,9 @@ in the file) and select it with `--profile custom`, or with `CMP_PROFILE_FILE` a
 A profile file contains one `CMP_PROFILE_SETTINGS` mapping. `nonce_size` and
 `tx_id_size` are generation sizes in **bytes**. Received transactionIDs must have
 exactly `tx_id_size` bytes, or at least `min_tx_id_size` bytes if that is set.
+`first_msg_recip_nonce` is the rule for the `recipNonce` of a transaction's first message: `absent` (the
+default, RFC 9483) leaves it out and has the CA reject it, `zero` (3GPP TS 33.310) sends `nonce_size` zero
+bytes and has the CA disregard any value. Tests of the first rule are skipped under the second.
 `max_nonce_size` optionally caps accepted nonce lengths; `min_nonce_sec` is a size in bytes, unlike the public
 `nonce_sec` validator argument, which stays in **bits**. `lightweight` and
 `enforce_rfc9481` select existing behavior; `null` leaves it unchanged. The

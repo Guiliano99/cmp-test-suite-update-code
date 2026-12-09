@@ -491,6 +491,7 @@ CA MUST Reject First PKIMessage With recipNonce
     ...    included `recipNonce`. The CA MUST reject the message, and the response may include the failinfo
     ...    `badRecipientNonce` or `badRequest`, as specified in Section 3.5.
     [Tags]    negative    recipNonce    rfc9483-header  minimal
+    Skip If First recipNonce Is Disregarded
     ${csr}    ${key}=    Generate CSR For Testing
     ${ir}=    Build Ir From CSR
     ...    ${csr}
@@ -508,6 +509,30 @@ CA MUST Reject First PKIMessage With recipNonce
     ${response}=    Exchange PKIMessage    ${protected_ir}
     PKIMessage Body Type Must Be    ${response}    error
     PKIStatusInfo Failinfo Bit Must Be    ${response}    failinfo=badRecipientNonce,badRequest    exclusive=True
+
+CA MUST Disregard The recipNonce Of The First PKIMessage
+    [Documentation]    According to 3GPP TS 33.310 Sections 9.5.3 and 10.3.1.3, the sender sets the `recipNonce` of
+    ...    the first message of a transaction to zero and the recipient disregards it. This applies to a profile with
+    ...    `first_msg_recip_nonce: zero`. We send an IR whose `recipNonce` is a random value instead of zero. The CA
+    ...    MUST ignore the value, accept the request and respond with an `ip` that contains the certificate.
+    [Tags]    positive    recipNonce    3gpp-header
+    Skip If First recipNonce Is Rejected
+    ${ecc_key}=    Generate Unique Key    ecc    curve=${DEFAULT_ECC_CURVE}
+    ${cm}=    Get Next Common Name
+    ${nonces}=    Generate Unique Byte Values    length=1
+    ${ir}=    Build Ir From Key
+    ...    ${ecc_key}
+    ...    ${cm}
+    ...    recipient=${RECIPIENT}
+    ...    implicit_confirm=${ALLOW_IMPLICIT_CONFIRM}
+    ...    exclude_fields=sender,senderKID
+    ...    recip_nonce=${nonces}[0]
+    ${protected_ir}=    Default Protect PKIMessage    ${ir}
+    ${response}=    Exchange PKIMessage    ${protected_ir}
+    PKIMessage Body Type Must Be    ${response}    ip
+    PKIStatus Must Be    ${response}    accepted
+    ${cert}=    Confirm Certificate If Needed    ${response}
+    Certificate Must Be Valid    ${cert}
 
 ### generalInfo
 

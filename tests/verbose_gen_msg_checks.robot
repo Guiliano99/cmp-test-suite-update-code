@@ -3096,6 +3096,7 @@ Build Without Cert Chain
 Build With recipNonce
     [Documentation]    Build requests with a recipNonce set, which is not allowed.
     [Arguments]    ${body_name}
+    Skip If First recipNonce Is Disregarded
     ${nonces}=   Generate Unique Byte Values    1
     ${body}=  Build Body By Name    ${body_name}   sender,senderKID   recip_nonce=${nonces[0]}
     ${response}=   Exchange PKIMessage    ${body}
