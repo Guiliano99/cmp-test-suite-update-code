@@ -82,6 +82,29 @@ class TestCMPProfileConfig(unittest.TestCase):
                 found = (profile.nonce_size, profile.tx_id_size, profile.max_nonce_size, profile.min_tx_id_size)
                 self.assertEqual((profile.name, *found), (name, *sizes))
 
+    def test_shipped_profiles_link_their_specification(self):
+        """Check that each shipped profile points to the document it implements.
+
+        GIVEN every shipped CMP profile.
+        WHEN its file is loaded.
+        THEN the reference is an https link to its specification, and the custom template has none.
+        """
+        expected = {
+            "cmp": "https://datatracker.ietf.org/doc/rfc9810",
+            "lwcmp": "https://datatracker.ietf.org/doc/rfc9483",
+            "gppcmp": "https://www.etsi.org/deliver/etsi_ts/133300_133399/133310/",
+            "ertmscmp": "https://www.era.europa.eu/system/files/",
+            "custom": None,
+        }
+        self.assertEqual(set(profile_config.PROFILES), set(expected))
+        for name, prefix in expected.items():
+            with self.subTest(profile=name):
+                url = profile_config.load_cmp_profile(profile_config.PROFILES[name]).datatracker_url
+                if prefix is None:
+                    self.assertIsNone(url)
+                else:
+                    self.assertTrue(url is not None and url.startswith(prefix), url)
+
     def test_transaction_id_length_rule(self):
         """Check which transactionID lengths a profile accepts.
 

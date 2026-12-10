@@ -8,6 +8,7 @@
 # recipNonce: Table 5 does not address the first message, so the default rule (absent) stays.
 CMP_PROFILE_SETTINGS:
   name: ertmscmp
+  datatracker_url: https://www.era.europa.eu/system/files/2023-09/index010d_-_SUBSET-146_v400.pdf
   nonce_size: 16
   max_nonce_size: 16
   tx_id_size: 16

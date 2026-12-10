@@ -8,7 +8,7 @@
 # All sizes are in BYTES. A wrong type or an inconsistent range stops the run at startup.
 CMP_PROFILE_SETTINGS:
   name: custom           # label used in logs; any non-empty text
-  datatracker_url: null  # optional link to the specification you test against
+  datatracker_url: null  # optional link to the specification you test against (an RFC page or a PDF; not checked)
   nonce_size: 16         # length of generated senderNonce/recipNonce (16 bytes = 128 bits)
   tx_id_size: 16         # length of generated transactionIDs
   min_tx_id_size: null   # null: received IDs must be exactly tx_id_size; a number: at least that long, not above tx_id_size

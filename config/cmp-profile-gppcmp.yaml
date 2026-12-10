@@ -9,6 +9,7 @@
 # the recipient": requests carry 16 zero bytes and the CA accepts any value there.
 CMP_PROFILE_SETTINGS:
   name: gppcmp
+  datatracker_url: https://www.etsi.org/deliver/etsi_ts/133300_133399/133310/19.05.00_60/ts_133310v190500p.pdf
   nonce_size: 16
   tx_id_size: 16
   min_tx_id_size: 8
