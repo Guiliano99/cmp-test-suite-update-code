@@ -26,6 +26,7 @@ _get_asn1_value: Callable[..., Any] = _typed_get_asn1_value
 _CERTIFICATE_SUBJECT_CN = "tbsCertificate/subject/rdnSequence/0/0.value"
 _CERT_TEMPLATE_SUBJECT_CN = "body/ir/0/certReq/certTemplate/subject/rdnSequence/0/0.value"
 _SENDER_CN = "header.sender.directoryName.rdnSequence/0/0.value"
+_REV_DETAILS = "body/rr/0/crlEntryDetails"
 
 
 @keyword(name="Asn1 Field Is Set")
@@ -66,3 +67,30 @@ def cert_template_subject_cn(msg, path: str = _CERT_TEMPLATE_SUBJECT_CN) -> str:
 def certificate_subject_cn(cert) -> str:
     """Return the (decoded) common name of a parsed certificate's subject."""
     return _get_asn1_value_as_string(cert, _CERTIFICATE_SUBJECT_CN, decode=True)
+
+
+@keyword(name="Revocation Reason OIDs")
+def revocation_reason_oids(msg, path: str = _REV_DETAILS) -> list:
+    """Return the OIDs of all CRL entry details in the (first) RevDetails."""
+    return [str(e["extnID"]) for e in _get_asn1_value(msg, path)]
+
+
+@keyword(name="ASN1 Status String")
+def asn1_status_string(msg, path: str) -> str:
+    """Return the first free text of the PKIFreeText sequence at ``path``."""
+    return _get_asn1_value_as_string(msg, f"{path}/0")
+
+
+@keyword(name="Certificate SKI Digest")
+def certificate_ski_digest(cert_file: str) -> bytes:
+    """Return the SubjectKeyIdentifier digest bytes of a certificate file (PEM or DER)."""
+    from cryptography import x509
+
+    with open(cert_file, "rb") as f:
+        data = f.read()
+    if b"BEGIN CERTIFICATE" in data:
+        cert = x509.load_pem_x509_certificate(data)
+    else:
+        cert = x509.load_der_x509_certificate(data)
+    ski = cert.extensions.get_extension_for_oid(x509.oid.ExtensionOID.SUBJECT_KEY_IDENTIFIER)
+    return ski.value.digest

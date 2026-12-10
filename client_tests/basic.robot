@@ -343,3 +343,28 @@ CR 01 - Valid MAC-Protected CR Should Succeed And Carry The Chain
     # E-03: chain of the newly issued certificate present in extraCerts
     ${chain_len}=    ASN1 Sequence Length    ${rsp}    extraCerts
     Should Be True    ${chain_len} > 0
+
+KUR 02 - Key Update Request Without Inputs Should Fail
+    [Documentation]    A KUR sent without any credentials is malformed and the client MUST
+    ...                reject it locally before emitting any request (RFC 9483 Section 4.1.3
+    ...                preconditions, Section 3.2 protection required).
+    [Tags]    kur    negative
+    ${cn}=    Unique Name    kur02
+    VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=kur
+    ...    server=${CMP_URL}
+    ...    certout=${cert}
+    Run CMP And Assert Failure    ${args}    must give -key or -secret
+    File Should Not Exist    ${cert}
+
+RR 02 - Revocation Request Without Inputs Should Fail
+    [Documentation]    An RR sent without credentials is malformed and the client MUST
+    ...                reject it locally (RFC 9483 Section 4.2, Section 3.2).
+    [Tags]    rr    negative
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=rr
+    ...    server=${CMP_URL}
+    Run CMP And Assert Failure    ${args}    must give -key or -secret

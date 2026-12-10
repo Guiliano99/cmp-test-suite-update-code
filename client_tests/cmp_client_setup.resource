@@ -6,7 +6,8 @@
 Documentation       Shared setup for the CMP client-side test suites.
 ...
 ...                Imported by `basic.robot` (general CMP client tests, aligned with the
-...                server-side `tests/basic.robot`).
+...                server-side `tests/basic.robot`) and `lwcmp.robot` (tests specific to the
+...                lightweight profile, aligned with `tests/lwcmp.robot`).
 ...
 ...                Exercises the real `openssl cmp` client against the local Mock CA
 ...                (http://127.0.0.1:5000/issuing) and validates the on-wire PKIMessages
@@ -16,7 +17,7 @@ Documentation       Shared setup for the CMP client-side test suites.
 ...                `cmp_wire_utils.py` (on-wire assertions).
 ...
 ...                Run from `client_tests/` with the Mock CA running:
-...                    robot --pythonpath ../ --pythonpath . --variable ENVIRONMENT:mock_ca basic.robot
+...                    robot --pythonpath ../ --pythonpath . --variable ENVIRONMENT:mock_ca basic.robot lwcmp.robot
 ...
 ...                The Mock CA allows a public key to be enrolled only once, so every test
 ...                creates its own key and a unique name, and the suites can run again against
@@ -26,6 +27,10 @@ Documentation       Shared setup for the CMP client-side test suites.
 ...                - MAC-protected operations use the pre-shared key configured below
 ...                  (CMP_SECRET); the Mock CA enforces sender == senderKID for them, so
 ...                  every test passes `ref` equal to the common name it enrolls.
+...                - Signature-protected operations (kur, rr) are protected with a freshly
+...                  enrolled certificate and use `-ignore_keyusage`: the Mock CA signs its
+...                  responses with a certificate that lacks the digitalSignature keyUsage
+...                  (the `V-12` test in `lwcmp.robot` shows the client rejecting it).
 
 Library             OperatingSystem
 Library             Process
@@ -42,11 +47,13 @@ ${CMP_URL}                  http://127.0.0.1:5000/issuing
 ${CMP_SECRET}               pass:SiemensIT
 ${CMP_RECIPIENT}            /CN=Mock-CA
 ${CMP_CLIENT}               openssl
+${TRUST_ANCHOR}             ../data/unittest/root_cert_ed25519.pem
 ${OUT_DIR}                  /tmp/cmp_client_tests
 ${TS}                       ${None}
 
-# RFC 9481 OIDs used for on-wire assertions
+# OIDs used for on-wire assertions
 ${OID_IMPLICIT_CONFIRM}     1.3.6.1.5.5.7.4.13
+${OID_REVOCATION_REASON}    2.5.29.21
 
 
 *** Keywords ***
@@ -85,6 +92,29 @@ Run CMP And Assert Failure
     ${expected_text}=    Convert To Lowercase    ${expected_text}
     Should Contain    ${out}    ${expected_text}
     RETURN    ${output}
+
+Enroll Test Certificate
+    [Documentation]    Enroll a new certificate with a MAC-protected IR, to be updated or revoked
+    ...                by the test. Return the common name, the key file and the certificate file.
+    [Arguments]    ${prefix}
+    ${cn}=    Unique Name    ${prefix}
+    VAR    ${key}=    ${OUT_DIR}/${cn}.key
+    VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
+    Run    openssl genrsa -out ${key} 2048
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=ir
+    ...    server=${CMP_URL}
+    ...    ref=${cn}
+    ...    subject=/CN=${cn}
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    newkey=${key}
+    ...    certout=${cert}
+    ...    implicit_confirm=True
+    Run CMP And Assert OK    ${args}
+    File Should Exist    ${cert}
+    RETURN    ${cn}    ${key}    ${cert}
 
 Parse PKI Message From File
     [Documentation]    Read a DER-encoded PKIMessage from `path` and return the parsed object.

@@ -24,6 +24,13 @@ openssl cmp
 {% if implicit_confirm %}-implicit_confirm{% endif %}
 {% if reqout %}-reqout {{ reqout }}{% endif %}
 {% if rspout %}-rspout {{ rspout }}{% endif %}
+{% if oldcert %}-oldcert {{ oldcert }}{% endif %}
+{% if revreason is defined and revreason is not none and revreason != '' %}-revreason {{ revreason }}{% endif %}
+{% if cert %}-cert {{ cert }}{% endif %}
+{% if key %}-key {{ key }}{% endif %}
+{% if trusted %}-trusted {{ trusted }}{% endif %}
+{% if extracerts %}-extracerts {{ extracerts }}{% endif %}
+{% if ignore_keyusage %}-ignore_keyusage{% endif %}
 """
 
 gencmpclient = """
