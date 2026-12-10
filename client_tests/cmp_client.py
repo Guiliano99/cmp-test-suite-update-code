@@ -8,12 +8,12 @@ from jinja2 import Template
 from robot.api.deco import keyword
 
 # Jinja2 templates for CMP CLI commands, define your template here
-# This translates the tests in cmp_tests_jinja.robot to the actual commands that your CMP client will execute.
+# This translates the tests in basic.robot to the actual commands that your CMP client will execute.
 openssl = """
 openssl cmp
  -cmd {{ cmd }}
  -server {{ server }}
- -secret {{ secret }}
+{% if secret %}-secret {{ secret }}{% endif %}
  -ref {{ ref | default('NULL-DN') }}
 {% if subject %}-subject {{ subject }}{% endif %}
 {% if recipient %}-recipient {{ recipient }}{% endif %}

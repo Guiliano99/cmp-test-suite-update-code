@@ -15,11 +15,12 @@ Documentation       Shared setup for the CMP client-side test suites.
 ...                the client-side helpers `cmp_client.py` (command rendering) and
 ...                `cmp_wire_utils.py` (on-wire assertions).
 ...
-...                Run from `client_tests/` against a running Mock CA with:
+...                Run from `client_tests/` with the Mock CA running:
 ...                    robot --pythonpath ../ --pythonpath . --variable ENVIRONMENT:mock_ca basic.robot
 ...
-...                The Mock CA keeps state (a public key can be enrolled only once), so use
-...                a fresh Mock CA for every run.
+...                The Mock CA allows a public key to be enrolled only once, so every test
+...                creates its own key and a unique name, and the suites can run again against
+...                the same Mock CA.
 ...
 ...                Notes:
 ...                - MAC-protected operations use the pre-shared key configured below
