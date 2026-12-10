@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: Copyright 2025 Siemens AG
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""On-wire CMP assertion helpers for Robot Framework.
+
+Robot's ``Evaluate`` keyword cannot operate on pyasn1 objects (they are
+stringified into multi-line reprs) and Robot's variable resolution does not
+support item access on arbitrary Python objects. The keyword functions in this
+module therefore perform the pyasn1 operations in Python and return plain
+values so that the robot tests can assert with the standard BuiltIn keywords.
+All paths follow the ASN1Path notation used by ``resources.asn1utils``.
+"""
+
+from typing import Any, Callable
+
+from robot.api.deco import keyword
+
+from resources.asn1utils import get_asn1_value as _typed_get_asn1_value
+from resources.asn1utils import get_asn1_value_as_string as _get_asn1_value_as_string
+
+# The path decides which pyasn1 type comes back, so the static return type is too wide to use.
+# The underscore names keep Robot from exposing the imported functions as keywords.
+_get_asn1_value: Callable[..., Any] = _typed_get_asn1_value
+
+_CERTIFICATE_SUBJECT_CN = "tbsCertificate/subject/rdnSequence/0/0.value"
+_CERT_TEMPLATE_SUBJECT_CN = "body/ir/0/certReq/certTemplate/subject/rdnSequence/0/0.value"
+_SENDER_CN = "header.sender.directoryName.rdnSequence/0/0.value"
+
+
+@keyword(name="Asn1 Field Is Set")
+def asn1_field_is_set(msg, path: str) -> bool:
+    """Return True if the value at ``path`` inside a parsed PKIMessage is present."""
+    return bool(_get_asn1_value(msg, path).isValue)
+
+
+@keyword(name="ASN1 Sequence Length")
+def asn1_sequence_length(msg, path: str) -> int:
+    """Return the number of entries of the (SEQUENCE OF) value at ``path``."""
+    return len(_get_asn1_value(msg, path))
+
+
+@keyword(name="ASN1 Byte Length")
+def asn1_byte_length(msg, path: str) -> int:
+    """Return the length in bytes of the OctetString value at ``path``.
+
+    Robot's ``Evaluate`` stringifies bytes (breaking the expression), so the
+    length is computed in Python and returned as an integer.
+    """
+    return len(_get_asn1_value(msg, path))
+
+
+@keyword(name="PKIMessage Sender Name")
+def pkimessage_sender_name(msg, path: str = _SENDER_CN) -> str:
+    """Return the (decoded) value of the sender directory name at ``path``."""
+    return _get_asn1_value_as_string(msg, path, decode=True)
+
+
+@keyword(name="CertTemplate Subject CN")
+def cert_template_subject_cn(msg, path: str = _CERT_TEMPLATE_SUBJECT_CN) -> str:
+    """Return the (decoded) common name of the requested certificate template."""
+    return _get_asn1_value_as_string(msg, path, decode=True)
+
+
+@keyword(name="Certificate Subject CN")
+def certificate_subject_cn(cert) -> str:
+    """Return the (decoded) common name of a parsed certificate's subject."""
+    return _get_asn1_value_as_string(cert, _CERTIFICATE_SUBJECT_CN, decode=True)
