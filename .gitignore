@@ -195,5 +195,7 @@ data/EJBCA/*.tar.gz
 # exclude additional directories that are not needed in the repository.
 /data/pqc-certificates/
 /data/cert_logs/
+# working directory of the client tests, see client_tests/cmp_client_setup.resource
+/client_tests/data/
 /liboqs-python/
 /liboqs-python-stateful-sig/
