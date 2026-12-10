@@ -44,6 +44,8 @@ ${TEST_INDEX}            ${0}
 &{CERT_CONF_DEF_VALS}   sender=${SENDER}    recipient=${RECIPIENT}
 ...        private_key=${ISSUED_KEY}    cert=${ISSUED_CERT}
 ...        password=${PRESHARED_SECRET}    protection=signature
+&{DEFAULT_PROTECTION_VALS}    protection=signature    private_key=${ISSUED_KEY}
+...        cert=${ISSUED_CERT}    password=${PRESHARED_SECRET}
 
 
 *** Keywords ***
@@ -71,6 +73,7 @@ Set Up Test Suite
             ...     for_mac=True   implicit_confirm=${ALLOW_IMPLICIT_CONFIRM}   extensions=${extensions}
             ${protected_ir}=    Protect PKIMessage    ${ir}    password=${PRESHARED_SECRET}
             ...                 protection=${DEFAULT_MAC_ALGORITHM}
+            VAR    &{confirm_params}=    protection=${DEFAULT_MAC_ALGORITHM}    password=${PRESHARED_SECRET}
         ELSE
             ${tmp_cert}    ${tmp_key}=    May Load Cert And Key
             ...    cert_path=${INITIAL_CERT_PATH}
@@ -83,10 +86,12 @@ Set Up Test Suite
             ${ir}=  Build Ir From Key    ${issued_key}   exclude_fields=sender,senderKID
             ...                          recipient=${RECIPIENT}    implicit_confirm=${ALLOW_IMPLICIT_CONFIRM}
             ${protected_ir}=    Protect Hybrid PKIMessage     ${ir}    private_key=${tmp_key}    cert=${tmp_cert}
+            VAR    &{confirm_params}=    protection=signature    private_key=${tmp_key}    cert=${tmp_cert}
         END
         ${response}=   Exchange Migration PKIMessage    ${protected_ir}    ${CA_BASE_URL}    ${INIT_SUFFIX}
         PKIStatus Must Be    ${response}   accepted
-        ${issued_cert}=    Confirm Certificate If Needed    ${response}
+        # Without implicitConfirm the certConf goes to the ir's endpoint, protected like the ir (RFC 9483, 4.1.1).
+        ${issued_cert}=    Confirm Certificate If Needed    ${response}    suffix=${INIT_SUFFIX}    &{confirm_params}
         VAR    ${ISSUED_KEY}=    ${issued_key}    scope=Global
         VAR    ${ISSUED_CERT}=    ${issued_cert}    scope=Global
         LOG    Initial certificate issued, with `MAC` protection.
@@ -906,7 +911,9 @@ Confirm Certificate If Needed
         ...                                         for_mac=${for_mac}
         ${cert_conf}=   Default Protect PKIMessage    ${cert_conf}    &{params}
         ${suffix}=    Get From Dictionary    ${params}    suffix    ${None}
-        ${base_url}=    Get From Dictionary    ${params}    base_url    ${CA_BASE_URL}
+        # Without a suffix the certConf goes where `Exchange PKIMessage` sends requests by default.
+        ${default_url}=    Set Variable If    $suffix is None    ${CA_CMP_URL}    ${CA_BASE_URL}
+        ${base_url}=    Get From Dictionary    ${params}    base_url    ${default_url}
         ${url}=    Get From Dictionary    ${params}    url    ${None}
         IF    '${url}' == '${None}'
             ${url}=    Get From Dictionary    ${params}    url    ${base_url}
