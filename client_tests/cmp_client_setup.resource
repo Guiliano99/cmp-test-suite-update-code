@@ -177,3 +177,13 @@ Certificate Confirmation Must Be
     ${pkiconf}=    Parse PKI Message From File    ${pkiconf_file}
     ${pkiconf_type}=    Get CMP Message Type    ${pkiconf}
     Should Be Equal    ${pkiconf_type}    pkiconf
+
+Central Generation Must Omit The Public Key
+    [Documentation]    RFC 9483, Section 4.1.6: a request for central key generation omits
+    ...                publicKey, or gives it with a zero-length subjectPublicKey.
+    [Arguments]    ${pki_message}
+    ${is_set}=    Asn1 Field Is Set    ${pki_message}    body/ir/0/certReq/certTemplate/publicKey
+    IF    ${is_set}
+        ${length}=    ASN1 Byte Length    ${pki_message}    body/ir/0/certReq/certTemplate/publicKey/subjectPublicKey
+        Should Be Equal As Integers    ${length}    0
+    END
