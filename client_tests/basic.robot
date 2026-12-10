@@ -293,3 +293,53 @@ P10CR 03 - Valid P10CR With CSR And MAC Protection Should Pass
     # N2-03: caPubs absent in the cp response
     ${capubs_set}=    Asn1 Field Is Set    ${rsp}    body/cp/caPubs
     Should Not Be True    ${capubs_set}
+
+CR 01 - Valid MAC-Protected CR Should Succeed And Carry The Chain
+    [Documentation]    According to RFC 9483, Section 4.1.2, an end entity of a known PKI
+    ...                enrolls with cr/cp:
+    ...                - the first request/response SHOULD be cr and cp (N2-01);
+    ...                - the caPubs field in the cp response MUST be absent (N2-03);
+    ...                - the cp response MUST contain the chain of the newly issued
+    ...                  certificate in extraCerts (E-03);
+    ...                - the request contains exactly one CertReqMsg with certReqId 0.
+    [Tags]    cr    mac    positive
+    ${cn}=    Unique Name    cr01
+    VAR    ${key}=    ${OUT_DIR}/${cn}.key
+    VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
+    VAR    ${reqout}=    ${OUT_DIR}/${cn}.req
+    VAR    ${rspout}=    ${OUT_DIR}/${cn}.rsp
+    Run    openssl genrsa -out ${key} 2048
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=cr
+    ...    server=${CMP_URL}
+    ...    ref=${cn}
+    ...    subject=/CN=${cn}
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    newkey=${key}
+    ...    certout=${cert}
+    ...    reqout=${reqout}
+    ...    rspout=${rspout}
+    Run CMP And Assert OK    ${args}
+    File Should Exist    ${cert}
+    ${req}=    Parse PKI Message From File    ${reqout}
+    ${rsp}=    Parse PKI Message From File    ${rspout}
+    ${req_type}=    Get CMP Message Type    ${req}
+    Should Be Equal    ${req_type}    cr
+    ${n}=    ASN1 Sequence Length    ${req}    body/cr
+    Should Be Equal As Integers    ${n}    1
+    ${req_id}=    Get Asn1 Value As Number    ${req}    body/cr/0/certReq/certReqId
+    Should Be Equal As Integers    ${req_id}    0
+    ${rsp_type}=    Get CMP Message Type    ${rsp}
+    Should Be Equal    ${rsp_type}    cp
+    ${status}=    Get Status From PKIMessage    ${rsp}
+    Should Be Equal    ${status}    accepted
+    ${prot_type}=    Get Protection Type From PKIMessage    ${req}
+    Should Be Equal    ${prot_type}    mac
+    # N2-03: no caPubs in the cp response
+    ${capubs_set}=    Asn1 Field Is Set    ${rsp}    body/cp/caPubs
+    Should Not Be True    ${capubs_set}
+    # E-03: chain of the newly issued certificate present in extraCerts
+    ${chain_len}=    ASN1 Sequence Length    ${rsp}    extraCerts
+    Should Be True    ${chain_len} > 0
