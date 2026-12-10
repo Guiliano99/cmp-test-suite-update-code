@@ -21,6 +21,9 @@ openssl cmp
 {% if newkey %}-newkey {{ newkey }}{% endif %}
 {% if certout %}-certout {{ certout }}{% endif %}
 {% if unprotected_requests %}-unprotected_requests{% endif %}
+{% if implicit_confirm %}-implicit_confirm{% endif %}
+{% if reqout %}-reqout {{ reqout }}{% endif %}
+{% if rspout %}-rspout {{ rspout }}{% endif %}
 """
 
 gencmpclient = """

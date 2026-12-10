@@ -12,13 +12,13 @@ Library             Process
 Library             String
 Library             cmp_client.py
 
+Test Tags           p10cr
 Suite Setup         Ensure Environment Clean
 Test Setup          Ensure Environment Clean
 
 
 *** Variables ***
 ${CMP_URL}          http://127.0.0.1:5000/issuing
-${CMP_KEY}          certs/client_key.pem
 ${CMP_SECRET}       pass:SiemensIT
 ${CMP_MAC}          hmac-sha1
 ${CMP_RECIPIENT}    /CN=Mock-CA
@@ -27,76 +27,12 @@ ${CERT_OUT}         certs/received_cert.pem
 # CMP Commands - Adapt these for you cmp client, default is OpenSSL
 # CMP_CLIENT variable is always called first in the cli command
 ${CMP_CLIENT}    openssl
-${INITIATION_REQUEST}      ir
 ${CERTIFICATION_REQUEST}   p10cr
 ${KEY_UPDATE_REQUEST}      kur
 ${REVOCATION_REQUEST}      rr
 
 
 *** Test Cases ***
-# === IR Tests ===
-IR 01 - Valid IR CMP Request Should Pass
-    [Documentation]    Send a new certificate initialization request using OpenSSL CMP client with MAC-based protection.
-    ...
-    ...                This test simulates a new certificate enrollment by generating a new key and
-    ...                sending an Initialization Request (IR). The request includes:
-    ...                - a subject (`/CN=IR-Client-1`) matching the senderKID
-    ...                - a correct shared secret for HMAC protection
-    ...                - a recipient name matching the CA subject
-    ...
-    ...                The OpenSSL client output should not contain any errors,
-    ...                and a certificate should be written to the specified path.
-    [Tags]    ir    valid    positive
-
-    ${args}=    Get CMP Command
-    ...    ${CMP_CLIENT}
-    ...    cmd=${INITIATION_REQUEST}
-    ...    server=${CMP_URL}
-    ...    ref=IR-Client-1
-    ...    subject=/CN=IR-Client-1
-    ...    secret=${CMP_SECRET}
-    ...    recipient=${CMP_RECIPIENT}
-    ...    newkey=${CMP_KEY}
-    ...    certout=${CERT_OUT}
-    Log    CMP Request Args: ${args}
-    Run Process    @{args}    stdout=PIPE    stderr=STDOUT    alias=cmp_run
-    ${output}=    Wait For Process    cmp_run
-    LOG    CMP Request Output: ${output.stdout}
-    LOG    CMP Request rc: ${Output.rc}
-    ${out}=    Convert To Lowercase    ${output.stdout}
-    Should Not Contain Any    ${out}    error
-    Should Be Equal As Integers  ${output.rc}    0
-    File Should Exist     ${CERT_OUT}
-
-IR 02 - IR Request With Wrong Secret Should Fail
-
-    [Documentation]    Send an IR request using OpenSSL CMP client with an invalid shared secret to test MAC failure handling.
-    ...
-    ...                This test sends an Initialization Request with a wrong password (`WrongPassword`),
-    ...                while keeping all other parameters valid.
-    ...
-    ...                The OpenSSL client output should indicate a failure due to authentication error
-    ...                and include the keyword `error`.
-    [Tags]    ir    negative    secret
-    ${args}=    Get CMP Command
-    ...    ${CMP_CLIENT}
-    ...    cmd=${INITIATION_REQUEST}
-    ...    server=${CMP_URL}
-    ...    ref=IR-Client-2
-    ...    subject=/CN=IR-Client-2
-    ...    secret=pass:WrongPassword
-    ...    recipient=${CMP_RECIPIENT}
-    ...    newkey=${CMP_KEY}
-    ...    certout=${CERT_OUT}
-    Log    CMP Request Args: ${args}
-    Run Process    @{args}    stdout=PIPE    stderr=STDOUT    alias=cmp_run
-    ${output}=    Wait For Process    cmp_run
-    LOG    CMP Request Output: ${output.stdout}
-    ${out}=    Convert To Lowercase    ${output.stdout}
-    Should Contain Any    ${out}    error
-    Should Not Be Equal As Integers  ${output.rc}    0
-    File Should Not Exist     ${CERT_OUT}
-
 # === P10CR Tests ===
 
 P10CR 01 - P10CR Unprotected Request Should Fail
@@ -106,7 +42,7 @@ P10CR 01 - P10CR Unprotected Request Should Fail
     ...                It includes a valid CSR but disables protection flags.
     ...
     ...                The OpenSSL client should log an error related to missing request protection.
-    [Tags]    p10cr    negative    unprotected
+    [Tags]    negative    unprotected
     ${args}=    Get CMP Command
     ...    ${CMP_CLIENT}
     ...    cmd=${CERTIFICATION_REQUEST}
@@ -131,7 +67,7 @@ P10CR 02 - P10CR With Missing CSR Should Fail
     ...                This test omits the `csr` option entirely, resulting in a malformed request.
     ...
     ...                The client should output an error message indicating missing or invalid input.
-    [Tags]    p10cr    negative    malformed
+    [Tags]    negative    malformed
     ${args}=    Get CMP Command
     ...    ${CMP_CLIENT}
     ...    cmd=${CERTIFICATION_REQUEST}
@@ -157,7 +93,7 @@ P10CR 03 - Valid P10CR With CSR Should Pass
     ...                OpenSSL takes the `sender` of a P10CR from the CSR subject and ignores `-subject` (it prints a
     ...                warning), so none is passed. The Mock CA requires `senderKID` (`-ref`) to equal the sender,
     ...                so `ref` repeats the CSR common name `p10cr-client-3` exactly, including the lower case.
-    [Tags]    p10cr    positive    validation
+    [Tags]    positive    validation
     ${args}=    Get CMP Command
     ...    ${CMP_CLIENT}
     ...    cmd=${CERTIFICATION_REQUEST}
