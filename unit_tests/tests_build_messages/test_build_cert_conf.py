@@ -30,7 +30,7 @@ class TestBuildCertConf(unittest.TestCase):
         self.sender, self.recipient = "CN=Hans the Tester", "CN=Hans the Tester"
         self.ca_cert = parse_certificate(load_and_decode_pem_file("data/unittest/ca1_cert_ecdsa.pem"))
         self.cert = parse_certificate(load_and_decode_pem_file("data/unittest/ca2_cert_rsa.pem"))
-        self.no_hash_alg_cert = parse_certificate(load_and_decode_pem_file("data/unittest/root_cert_ed25519.pem"))
+        self.ed25519_cert = parse_certificate(load_and_decode_pem_file("data/unittest/root_cert_ed25519.pem"))
 
     def test_build_cert_conf(self):
         """
@@ -65,14 +65,18 @@ class TestBuildCertConf(unittest.TestCase):
             "The certHash should match the SHA-512 hash of the certificate.",
         )
 
-    def test_build_cert_conf_with_cert_with_no_hash_alg(self):
+    def test_ed25519_certificate_uses_sha512_without_hash_alg(self):
         """
-        GIVEN a certificate lacking a specified hash algorithm. (was signed by Ed25519)
-        WHEN attempting to build a PKIMessage with this certificate.
-        THEN a ValueError should be raised, as the certificate cannot be hashed without a defined hash algorithm.
+        GIVEN an Ed25519-signed certificate.
+        WHEN a CMP v3 certConf is built without a digest override and decoded from DER.
+        THEN certHash is SHA-512 over the DER certificate and hashAlg is absent.
         """
-        with self.assertRaises(ValueError):
-            build_cert_conf(cert=self.no_hash_alg_cert, pvno=3, sender=self.sender, recipient=self.recipient)
+        message = build_cert_conf(cert=self.ed25519_cert, pvno=3, sender=self.sender, recipient=self.recipient)
+        status = de_and_encode_pkimessage(message)["body"]["certConf"][0]
+        digest = hashes.Hash(hashes.SHA512())
+        digest.update(encode_to_der(self.ed25519_cert))
+        self.assertEqual(status["certHash"].asOctets(), digest.finalize())
+        self.assertFalse(status["hashAlg"].isValue)
 
     def test_build_cert_conf_with_cert_hash(self):
         """

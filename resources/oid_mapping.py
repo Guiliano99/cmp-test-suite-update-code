@@ -15,7 +15,6 @@ from typing import Optional, Union
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import dsa, ec
-from pyasn1.codec.der import decoder as der_decoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc8017, rfc9480, rfc9481
 from pyasn1_alt_modules.rfc5480 import id_dsa_with_sha256
@@ -27,6 +26,7 @@ from pq_logic.tmp_oids import (
     COMPOSITE_SIG_OID_TO_NAME,
     COMPOSITE_SIG_PREHASH_OID_2_HASH,
 )
+from resources.asn1utils import try_decode_pyasn1
 from resources.oidutils import (
     ALL_KNOWN_NAMES_2_OID,
     ALL_KNOWN_OIDS_2_NAME,
@@ -39,6 +39,7 @@ from resources.oidutils import (
     PQ_OID_2_NAME,
     PQ_SIG_OID_2_NAME,
     PQ_SIG_PRE_HASH_OID_2_NAME,
+    SHA_OID_2_NAME,
     SLH_DSA_HASH_MAPPING,
     SLH_DSA_OID_2_NAME,
     SLH_DSA_PRE_HASH_NAME_2_OID,
@@ -275,21 +276,26 @@ def may_return_oid_by_name(name: str) -> univ.ObjectIdentifier:
 
 @not_keyword
 def get_digest_hash_alg_from_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> str:
-    """Get the hash algorithm from the `AlgorithmIdentifier` structure."""
+    """Get the digest name from a signature AlgorithmIdentifier without verifying the signature."""
     oid = alg_id["algorithm"]
     if oid == rfc9481.id_RSASSA_PSS:
-        if not alg_id["parameters"].isValue:
+        parameters = alg_id["parameters"]
+        if not parameters.isValue:
             raise ValueError("RSA-PSS signature parameters must be present.")
-        pss_params, remainder = der_decoder.decode(
-            alg_id["parameters"].asOctets(), asn1Spec=rfc8017.RSASSA_PSS_params()
-        )
-        if remainder:
-            raise ValueError("Trailing data in RSA-PSS signature parameters.")
-        if not pss_params["hashAlgorithm"].isValue:
+        if isinstance(parameters, rfc8017.RSASSA_PSS_params):
+            pss_params = parameters
+        else:
+            pss_params, remainder = try_decode_pyasn1(parameters, rfc8017.RSASSA_PSS_params())
+            if remainder:
+                raise ValueError("Trailing data in RSA-PSS signature parameters.")
+        hash_algorithm = pss_params["hashAlgorithm"]
+        if not hash_algorithm.isValue:
             return "sha1"
-        digest = get_hash_from_oid(pss_params["hashAlgorithm"]["algorithm"])
+        # RFC 4055 Sections 2.1 and 3.1 restrict this field to digest OIDs.
+        digest_oid = hash_algorithm["algorithm"]
+        digest = SHA_OID_2_NAME.get(digest_oid)
         if digest is None:
-            raise ValueError("Unsupported RSA-PSS digest algorithm.")
+            raise ValueError(f"Unsupported RSA-PSS digest algorithm: {digest_oid}")
         return digest
     if oid == rfc9481.id_Ed25519:
         return "sha512"

@@ -1828,13 +1828,14 @@ def verify_rsassa_pss_from_alg_id(
     :param signature: The signature to verify.
     :param alg_id: The parsed `protectionAlg` from the `PKIMessage`
     :raises InvalidSignature: If the signature is invalid.
+    :raises BadAsn1Data: If the encoded PSS or MGF1 parameters cannot be decoded.
     """
     if alg_id["algorithm"] == rfc9481.id_RSASSA_PSS:
         if not alg_id["parameters"].isValue:
             raise ValueError("The `AlgorithmIdentifier` must have parameters for RSASSA-PSS set.")
 
         if not isinstance(alg_id["parameters"], rfc8017.RSASSA_PSS_params):
-            params, rest = decoder.decode(alg_id["parameters"], rfc8017.RSASSA_PSS_params())
+            params, rest = try_decode_pyasn1(alg_id["parameters"], rfc8017.RSASSA_PSS_params())
             if rest != b"":
                 raise ValueError("The decoding of 'parameters' field inside the `protectionAlg` had a remainder!")
         else:
@@ -1850,7 +1851,7 @@ def verify_rsassa_pss_from_alg_id(
             raise ValueError(f"The `maskGenAlgorithm` should be MGF1, but got `{mgf_oid}`!")
 
         if not isinstance(mgf_algorithm_encoded, rfc9480.AlgorithmIdentifier):
-            mgf, rest = decoder.decode(mgf_algorithm_encoded, rfc9480.AlgorithmIdentifier())
+            mgf, rest = try_decode_pyasn1(mgf_algorithm_encoded, rfc9480.AlgorithmIdentifier())
             if rest != b"":
                 raise ValueError("The decoding of 'mgf1' field inside the `maskGenAlgorithm` field had a remainder!")
 

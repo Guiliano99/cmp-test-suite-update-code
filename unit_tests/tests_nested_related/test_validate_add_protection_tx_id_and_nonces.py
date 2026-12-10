@@ -41,7 +41,6 @@ class TestValidateAddedProtectionNoncesAndIds(unittest.TestCase):
         else:
             msg = build_cert_conf(
                 cert=self.cert,
-                hash_alg="sha256",
                 sender_nonce=sender_nonce[0],
                 transaction_id=tx_id[0],
                 recip_nonce=recip_nonce[0],

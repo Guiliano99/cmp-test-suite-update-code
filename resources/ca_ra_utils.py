@@ -341,9 +341,6 @@ def prepare_oob_cert_hash(  # noqa: D417 Missing argument descriptions in the do
     return oob_cert_hash
 
 
-# TODO add unit test for this function
-
-
 @keyword(name="Validate OOBCertHash")
 def validate_oob_cert_hash(  # noqa: D417 Missing argument descriptions in the docstring
     ca_cert: rfc9480.OOBCert, oob_cert_hash: rfc9480.OOBCertHash
@@ -358,14 +355,18 @@ def validate_oob_cert_hash(  # noqa: D417 Missing argument descriptions in the d
     Raises:
     ------
         - ValueError: If the OOB cert hash is invalid.
-        - `BadAlg`: If the hash algorithm is invalid.
+        - `BadAlg`: If hashAlg is omitted or does not identify a supported algorithm.
 
     Examples:
     --------
     | Validate OOBCertHash | ${ca_cert} | ${oob_cert_hash} |
 
     """
-    hash_name = get_hash_from_oid(oob_cert_hash["hashAlg"]["algorithm"])
+    hash_algorithm = oob_cert_hash["hashAlg"]
+    if not hash_algorithm.isValue:
+        # RFC 9810 Section 5.2.5 makes hashAlg optional but does not define a default.
+        raise BadAlg("OOBCertHash does not specify a hash algorithm.")
+    hash_name = get_hash_from_oid(hash_algorithm["algorithm"])
 
     if hash_name is None:
         raise BadAlg("Invalid hash algorithm inside the `OOBCertHash`")
@@ -385,7 +386,7 @@ def validate_oob_cert_hash(  # noqa: D417 Missing argument descriptions in the d
         if ca_cert["tbsCertificate"]["serialNumber"] != oob_cert_hash["certId"]["serialNumber"]:
             raise ValueError("Invalid OOB cert serial number")
 
-    # Validate as of rfc4210bis-15 Section 5.2.5. Out-of-band root CA Public Key:
+    # Validate as specified in RFC 9810 Section 5.2.5 (Out-of-Band Root CA Public Key).
     #
     # 1. MUST be self-signed
     # 2. MUST have the same issuer and subject.
@@ -3151,10 +3152,10 @@ def _process_cert_hash_alg(
     :param entry: The CertStatus entry to process.
     :param pvno: The protocol version number.
     :param issued_cert: The issued certificate to process.
-    :param hash_alg: The hash algorithm to use for signing the certificate. Defaults to `None`.
+    :param hash_alg: Optional expected confirmation digest. It does not override the selected digest.
     :param ca_cert: The CA certificate to use for determining the hash algorithm. Defaults to `None`.
     :return: The hash algorithm to use.
-    :raises BadCertId: If no hash algorithm is found.
+    :raises BadCertId: If the digest is missing, contradicts the expected digest, or is signalled outside CMP v3.
     """
     if entry["hashAlg"].isValue:
         logging.warning(entry["hashAlg"])
@@ -3204,7 +3205,7 @@ def build_pki_conf_from_cert_conf(  # noqa: D417 Missing argument descriptions i
     **kwargs:
     --------
         - additional values to set for the header.
-        - `hash_alg`: The hash algorithm to use for signing the certificate. Defaults to `sha256`.
+        - `hash_alg`: Optional expected certificate confirmation digest. It must match the selected digest.
         - `use_fresh_nonce`: Whether to use a fresh sender nonce. Defaults to `True`.
 
     Returns:
