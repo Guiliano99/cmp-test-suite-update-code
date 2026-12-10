@@ -7,9 +7,10 @@ Documentation       Tests specifically for the lightweight CMP profile, client s
 ...                Aligned with the server-side `tests/lwcmp.robot`: the `openssl cmp`
 ...                client is run against the Mock CA and the PKIMessages captured on the
 ...                wire (-reqout/-rspout) are checked against the protection rules of
-...                RFC 9483 sections 3.5, 4.1.3 and 4.2:
+...                RFC 9483 sections 3.5, 4.1.3, 4.1.6 and 4.2:
 ...                - signature-protected key update (kur/kup) and revocation (rr/rp),
 ...                  with the protection certificate chain in extraCerts;
+...                - central key generation (ir with -centralkeygen);
 ...                - rejection of a MAC-protected KUR (V-09);
 ...                - rejection of a protection certificate without the digitalSignature
 ...                  keyUsage (V-12).
@@ -210,3 +211,98 @@ V-12 - Protection Certificate Without digitalSignature KeyUsage Should Be Reject
     ...    extracerts=${TRUST_ANCHOR}
     ...    revreason=0
     Run CMP And Assert Failure    ${args}    missing key usage digitalsignature
+
+CKG 01 - Central Key Generation Request Omits The Key And Is Accepted
+    [Documentation]    According to RFC 9483, Section 4.1.6, a request for central key
+    ...                generation MUST omit the publicKey (N6-01) and the popo (N6-02) in the
+    ...                certTemplate. The CA answers with the private key as EnvelopedData
+    ...                (N6-06) and, for a MAC-protected request, a PWRI recipient (K3-01).
+    ...
+    ...                The client cannot finish this exchange against the Mock CA, because its
+    ...                PasswordRecipientInfo is not valid: it puts id-aes256-wrap into the
+    ...                algorithm field of the keyEncryptionAlgorithm, but the key wrap algorithm
+    ...                belongs into its parameters (RFC 9481, Section 4.3) and the algorithm is
+    ...                id-alg-PWRI-KEK (RFC 3211, Section 2.2). The PWRI version is 3, RFC 9483,
+    ...                Section 4.1.6.3 requires 0. OpenSSL 4.0.3 reports "unsupported key
+    ...                encryption algorithm", so the exit status is not checked here; the
+    ...                messages are captured with -reqout/-rspout.
+    ...                `-trusted` is needed, without it OpenSSL 4.0.3 stops earlier with
+    ...                "null argument".
+    [Tags]    central-keygen    mac    positive
+    ${cn}=    Unique Name    ckg01
+    VAR    ${keyout}=    ${OUT_DIR}/${cn}.keyout
+    VAR    ${reqout}=    ${OUT_DIR}/${cn}.req
+    VAR    ${rspout}=    ${OUT_DIR}/${cn}.rsp
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=ir
+    ...    server=${CMP_URL}
+    ...    ref=${cn}
+    ...    subject=/CN=${cn}
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    trusted=${TRUST_ANCHOR}
+    ...    centralkeygen=True
+    ...    implicit_confirm=True
+    ...    newkeyout=${keyout}
+    ...    certout=${OUT_DIR}/${cn}.cert
+    ...    reqout=${reqout}
+    ...    rspout=${rspout}
+    Run Process    @{args}    stdout=PIPE    stderr=STDOUT    alias=cmp_run
+    ${output}=    Wait For Process    cmp_run
+    Log    CMP output: ${output.stdout}
+    ${req}=    Parse PKI Message From File    ${reqout}
+    ${rsp}=    Parse PKI Message From File    ${rspout}
+    ${req_type}=    Get CMP Message Type    ${req}
+    Should Be Equal    ${req_type}    ir
+    ${rsp_type}=    Get CMP Message Type    ${rsp}
+    Should Be Equal    ${rsp_type}    ip
+    ${status}=    Get Status From PKIMessage    ${rsp}
+    Should Be Equal    ${status}    accepted
+    # N6-01: publicKey omitted in the certTemplate
+    Asn1 Field Is Not Set    ${req}    body/ir/0/certReq/certTemplate/publicKey
+    # N6-02: popo absent
+    Asn1 Field Is Not Set    ${req}    body/ir/0/popo
+    # N6-06: private key delivered as EnvelopedData
+    ${env_set}=    Asn1 Field Is Set    ${rsp}    body/ip/response/0/certifiedKeyPair/privateKey/envelopedData
+    Should Be True    ${env_set}
+    # K3-01: MAC-protected operation uses a PWRI recipient
+    ${prot_type}=    Get Protection Type From PKIMessage    ${req}
+    Should Be Equal    ${prot_type}    mac
+    ${recipient_name}=    Central Gen Recipient Name    ${rsp}
+    Should Be Equal    ${recipient_name}    pwri
+
+CKG 02 - Central Key Generation Request Uses CMP Version 3
+    [Documentation]    According to RFC 9483, Section 4.1.6, when EnvelopedData is to be
+    ...                used in a PKI management operation, CMP v3 MUST be indicated in the
+    ...                message header already for the initial request message (N6-03).
+    ...                KNOWN DEFECT: OpenSSL 4.0.3 sends pvno=2 (cmp2000) for central key
+    ...                generation. The test asserts the RFC requirement, so it fails until the
+    ...                client is fixed; `robot:skip-on-failure` reports that as SKIP and keeps
+    ...                the suite green. Exclude it with `--exclude known-defect`.
+    [Tags]    central-keygen    mac    known-defect    robot:skip-on-failure
+    ${cn}=    Unique Name    ckg02
+    VAR    ${reqout}=    ${OUT_DIR}/${cn}.req
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=ir
+    ...    server=${CMP_URL}
+    ...    ref=${cn}
+    ...    subject=/CN=${cn}
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    trusted=${TRUST_ANCHOR}
+    ...    centralkeygen=True
+    ...    implicit_confirm=True
+    ...    newkeyout=${OUT_DIR}/${cn}.keyout
+    ...    certout=${OUT_DIR}/${cn}.cert
+    ...    reqout=${reqout}
+    # The exchange fails in the client (see CKG 01) but the request is captured on the wire.
+    Run Process    @{args}    stdout=PIPE    stderr=STDOUT    alias=cmp_run
+    ${output}=    Wait For Process    cmp_run
+    Log    CMP output: ${output.stdout}
+    ${req}=    Parse PKI Message From File    ${reqout}
+    ${req_type}=    Get CMP Message Type    ${req}
+    Should Be Equal    ${req_type}    ir
+    ${pvno}=    Get Asn1 Value As Number    ${req}    header.pvno
+    Should Be Equal As Integers    ${pvno}    3

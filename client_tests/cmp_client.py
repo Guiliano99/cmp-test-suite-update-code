@@ -34,6 +34,8 @@ openssl cmp
 {% if infotype %}-infotype {{ infotype }}{% endif %}
 {% if cacertsout %}-cacertsout {{ cacertsout }}{% endif %}
 {% if template %}-template {{ template }}{% endif %}
+{% if centralkeygen %}-centralkeygen{% endif %}
+{% if newkeyout %}-newkeyout {{ newkeyout }}{% endif %}
 """
 
 gencmpclient = """

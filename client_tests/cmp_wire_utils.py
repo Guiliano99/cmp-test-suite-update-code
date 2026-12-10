@@ -27,12 +27,20 @@ _CERTIFICATE_SUBJECT_CN = "tbsCertificate/subject/rdnSequence/0/0.value"
 _CERT_TEMPLATE_SUBJECT_CN = "body/ir/0/certReq/certTemplate/subject/rdnSequence/0/0.value"
 _SENDER_CN = "header.sender.directoryName.rdnSequence/0/0.value"
 _REV_DETAILS = "body/rr/0/crlEntryDetails"
+_CKG_ENVELOPED_DATA = "body/ip/response/0/certifiedKeyPair/privateKey/envelopedData"
 
 
 @keyword(name="Asn1 Field Is Set")
 def asn1_field_is_set(msg, path: str) -> bool:
     """Return True if the value at ``path`` inside a parsed PKIMessage is present."""
     return bool(_get_asn1_value(msg, path).isValue)
+
+
+@keyword(name="Asn1 Field Is Not Set")
+def asn1_field_is_not_set(msg, path: str) -> None:
+    """Fail if the value at ``path`` inside a parsed PKIMessage is present."""
+    if asn1_field_is_set(msg, path):
+        raise AssertionError(f"Field '{path}' was expected to be unset but is set.")
 
 
 @keyword(name="ASN1 Sequence Length")
@@ -94,3 +102,9 @@ def certificate_ski_digest(cert_file: str) -> bytes:
         cert = x509.load_der_x509_certificate(data)
     ski = cert.extensions.get_extension_for_oid(x509.oid.ExtensionOID.SUBJECT_KEY_IDENTIFIER)
     return ski.value.digest
+
+
+@keyword(name="Central Gen Recipient Name")
+def central_gen_recipient_name(rsp, path: str = _CKG_ENVELOPED_DATA) -> str:
+    """Return the name of the first EnvelopedData RecipientInfo (e.g. pwri)."""
+    return _get_asn1_value(rsp, path)["recipientInfos"][0].getName()
