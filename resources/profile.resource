@@ -21,6 +21,16 @@ Configure Suite CMP Profile
     IF    $selected_profile.enforce_rfc9481 is not None
         VAR    ${ENFORCE_RFC9481}    ${selected_profile.enforce_rfc9481}    scope=SUITES
     END
+    IF    $selected_profile.implicit_confirm is not None
+        VAR    ${ALLOW_IMPLICIT_CONFIRM}    ${selected_profile.implicit_confirm}    scope=SUITES
+    END
+
+Skip If Excluded By Profile
+    [Documentation]    Skip a test whose tags name a feature outside the selected CMP profile (`excluded_tags`).
+    ...    The `__init__.robot` files do this as the default test setup; call it from a suite's own test setup.
+    ${profile}=    resources.profile_config.Get Active Profile
+    Skip If    $profile.excluded_test_tags($TEST_TAGS)
+    ...    The ${profile.name} CMP profile excludes a feature this test uses (excluded_tags: ${profile.excluded_tags}).
 
 Skip If First recipNonce Is Disregarded
     [Documentation]    Skip a test that expects the CA to reject a recipNonce in the first message of a transaction

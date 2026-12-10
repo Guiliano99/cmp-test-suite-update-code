@@ -112,6 +112,12 @@ bytes and has the CA disregard any value. Tests of the first rule are skipped un
 `enforce_rfc9481` select existing behavior; `null` leaves it unchanged. The
 on-wire `certProfile` in `generalInfo` is a separate certificate request choice,
 not the name of the YAML file or the deployment profile.
+`implicit_confirm: false` overrides `ALLOW_IMPLICIT_CONFIRM`, so the tests confirm every certificate
+with certConf. `excluded_tags` lists Robot tags of features outside the profile, for example
+`[nested, rr]`; the test directories skip every test that carries one and name the reason in the
+report. Tags compare like Robot tags: case, spaces and underscores are ignored, `*` and `?` are wildcards.
+With make, `profile=<name>` selects a shipped preset for both processes, for example
+`make start-mock-ca profile=lwcmp` and `make test-mock-ca profile=lwcmp`.
 
 ### Other useful commands
 - `make test` - run all the tests, store the results in `out/`, use the `config/local.resource` settings.

@@ -3,8 +3,9 @@
 
 """Load and activate a validated CMP profile once per test or Mock CA process."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, fields
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import yaml
@@ -37,6 +38,9 @@ class CMPProfile:
     ``first_msg_recip_nonce`` is the rule for the recipNonce of a transaction's first
     message: ``absent`` omits it and makes a recipient reject it, ``zero`` sends
     ``nonce_size`` zero bytes and makes a recipient disregard whatever value arrives.
+    ``implicit_confirm`` overrides ``ALLOW_IMPLICIT_CONFIRM``; ``false`` makes tests
+    confirm every certificate with certConf. ``excluded_tags`` lists Robot tags of
+    features outside the profile; tests carrying one are skipped.
     """
 
     name: str
@@ -49,6 +53,8 @@ class CMPProfile:
     datatracker_url: str | None = None
     lightweight: bool | None = None
     enforce_rfc9481: bool | None = None
+    implicit_confirm: bool | None = None
+    excluded_tags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Reject wrong types, missing values, and inconsistent size ranges."""
@@ -64,10 +70,14 @@ class CMPProfile:
                 continue
             if type(value) is not int or value < 1:
                 raise ValueError(f"{field} must be a positive integer in bytes")
-        for field in ("lightweight", "enforce_rfc9481"):
+        for field in ("lightweight", "enforce_rfc9481", "implicit_confirm"):
             value = getattr(self, field)
             if value is not None and not isinstance(value, bool):
                 raise ValueError(f"{field} must be a boolean or null")
+        tags = self.excluded_tags
+        if not isinstance(tags, (list, tuple)) or not all(isinstance(tag, str) and tag.strip() for tag in tags):
+            raise ValueError("excluded_tags must be a list of non-empty strings")
+        object.__setattr__(self, "excluded_tags", tuple(tags))
         if self.max_nonce_size is not None and self.nonce_size > self.max_nonce_size:
             raise ValueError("max_nonce_size must be greater than or equal to nonce_size")
         if self.min_nonce_sec is not None and self.nonce_size < self.min_nonce_sec:
@@ -99,6 +109,19 @@ class CMPProfile:
     def rejects_first_msg_recip_nonce(self) -> bool:
         """Whether a recipient must reject a recipNonce in a transaction's first message."""
         return self.first_msg_recip_nonce == "absent"
+
+    def excluded_test_tags(self, test_tags: Iterable[str]) -> list[str]:
+        """Return the test's tags that match an ``excluded_tags`` entry.
+
+        Tags compare like Robot tags: case, spaces and underscores are ignored, and ``*`` and
+        ``?`` are wildcards, so ``batch-inner-*`` matches ``batch-inner-ir``.
+        """
+        patterns = [_normalize_tag(tag) for tag in self.excluded_tags]
+        return [tag for tag in test_tags if any(fnmatchcase(_normalize_tag(tag), pat) for pat in patterns)]
+
+
+def _normalize_tag(tag: str) -> str:
+    return "".join(tag.split()).replace("_", "").lower()
 
 
 class _ProfileLoader(yaml.SafeLoader):

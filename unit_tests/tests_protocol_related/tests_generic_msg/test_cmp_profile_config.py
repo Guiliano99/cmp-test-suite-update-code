@@ -142,6 +142,79 @@ class TestCMPProfileConfig(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "first_msg_recip_nonce"):
             profile_config.CMPProfile(name="bad", nonce_size=16, tx_id_size=16, first_msg_recip_nonce="Zero")
 
+    def test_excluded_tags_match_like_robot_tags(self):
+        """Check which test tags a profile excludes.
+
+        GIVEN a profile that excludes a plain tag and a wildcard pattern.
+        WHEN test tags that differ in case, spaces and underscores are compared.
+        THEN they match like Robot tags, other tags pass, and malformed values are rejected.
+        """
+        profile = profile_config.CMPProfile(
+            name="lab", nonce_size=16, tx_id_size=16, excluded_tags=["implicit_confirm", "batch-inner-*"]
+        )
+        self.assertEqual(profile.excluded_tags, ("implicit_confirm", "batch-inner-*"))
+        tags = ["ir", "implicit Confirm", "Batch-Inner-KUR", "batch", "batch-inner"]
+        self.assertEqual(profile.excluded_test_tags(tags), ["implicit Confirm", "Batch-Inner-KUR"])
+        plain = profile_config.CMPProfile(name="plain", nonce_size=16, tx_id_size=16)
+        self.assertEqual(plain.excluded_test_tags(tags), [])
+        for bad in ("nested", ["nested", " "], [1], None):
+            with self.subTest(excluded_tags=bad), self.assertRaisesRegex(ValueError, "excluded_tags"):
+                profile_config.CMPProfile(name="bad", nonce_size=16, tx_id_size=16, excluded_tags=bad)
+        with self.assertRaisesRegex(ValueError, "implicit_confirm"):
+            profile_config.CMPProfile(name="bad", nonce_size=16, tx_id_size=16, implicit_confirm="no")
+
+    def test_test_directories_apply_the_profile_gate(self):
+        """Check the default test setup and variable override that every test directory applies.
+
+        GIVEN a copy of tests/__init__.robot, a child suite whose resource file allows implicitConfirm,
+        and a profile with `implicit_confirm: false` and `excluded_tags: [batch-inner-*]`.
+        WHEN the directory runs.
+        THEN the tagged test is skipped with the reason, the other one sees ALLOW_IMPLICIT_CONFIRM False,
+        and all three test directories use the same gate.
+        """
+        inits = [ROOT / name / "__init__.robot" for name in ("tests", "tests_pq_and_hybrid", "tests_mock_ca")]
+        gate = inits[0].read_text(encoding="utf-8").split("Test Setup", 1)[1]
+        for path in inits[1:]:
+            self.assertIn(gate, path.read_text(encoding="utf-8"), path)
+        original = profile_config.get_active_profile()
+        self.addCleanup(profile_config._activate, original)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            init = inits[0].read_text(encoding="utf-8")
+            init = init.replace("../resources/profile.resource", str(ROOT / "resources/profile.resource"))
+            (folder / "__init__.robot").write_text(init, encoding="utf-8")
+            (folder / "env.resource").write_text("*** Variables ***\n${ALLOW_IMPLICIT_CONFIRM}    ${True}\n")
+            (folder / "child.robot").write_text("""*** Settings ***
+Resource    env.resource
+
+*** Test Cases ***
+Uses A Batch
+    [Tags]    Batch-Inner-IR
+    Fail    The profile should have skipped this test.
+
+Confirms Every Certificate
+    [Tags]    ir
+    Should Be Equal    ${ALLOW_IMPLICIT_CONFIRM}    ${False}
+""")
+            (folder / "own_setup.robot").write_text(f"""*** Settings ***
+Resource    {ROOT / "resources/profile.resource"}
+Test Setup    Skip If Excluded By Profile
+
+*** Test Cases ***
+Replaces The Default Setup
+    [Tags]    batch-inner-kur
+    Fail    The profile should have skipped this test.
+""")
+            path = folder / "profile.yaml"
+            path.write_text(CUSTOM + "  implicit_confirm: false\n  excluded_tags: [batch-inner-*]\n", encoding="utf-8")
+            options = {"output": None, "log": None, "report": None, "console": "none"}
+            result = RobotTestSuite.from_file_system(folder).run(variable=[f"CMP_PROFILE_FILE:{path}"], **options)
+        (skipped, kept), (own,) = (suite.tests for suite in result.suite.suites)
+        for test in (skipped, own):
+            self.assertEqual(test.status, "SKIP", test.message)
+            self.assertIn("The lab CMP profile excludes a feature this test uses", test.message)
+        self.assertEqual(kept.status, "PASS", kept.message)
+
     def test_robot_native_file_and_policy_match_python(self):
         """GIVEN an explicit YAML file whose path contains a space.
         WHEN Robot imports the native variable file and configures the suite.

@@ -17,3 +17,5 @@ CMP_PROFILE_SETTINGS:
   max_nonce_size: null   # longest accepted nonce; null: requests need exactly nonce_size, responses may be longer
   lightweight: null      # true: apply the RFC 9483 lightweight checks; null: keep the default
   enforce_rfc9481: null  # true: require RFC 9481 algorithms; null: keep the default
+  implicit_confirm: null # false: tests never ask for implicitConfirm and confirm every certificate; null: keep ALLOW_IMPLICIT_CONFIRM
+  excluded_tags: []      # Robot tags of features outside your profile, e.g. [nested, rr, "batch-inner-*"]; tests with one are skipped

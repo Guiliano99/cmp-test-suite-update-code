@@ -113,13 +113,15 @@ Response PKIMessage Header Must Include All Required Fields
     [Tags]    header    p10cr    rfc9483-header   minimal
     ${cert_template}    ${key}=    Generate CertTemplate For Testing
     ${p10cr}=    Build Ir From Key    ${key}   cert_template=${cert_template}  for_mac=True
-    ...          recipient=${RECIPIENT}    sender=${SENDER}   implicit_confirm=${True}
+    ...          recipient=${RECIPIENT}    sender=${SENDER}   implicit_confirm=${ALLOW_IMPLICIT_CONFIRM}
     ${protected_p10cr}=    Protect PKIMessage    ${p10cr}    protection=pbmac1    password=${PRESHARED_SECRET}
     ${pki_message}=    Exchange PKIMessage    ${protected_p10cr}
     Asn1 Must Contain Fields    ${pki_message["header"]}   pvno,sender,recipient,protectionAlg,transactionID,senderNonce
     Sender And Recipient Nonces Must Match    ${protected_p10cr}    ${pki_message}
     SenderNonce Must Be At Least 128 Bits Long    ${pki_message}
-    PKIMessage Must Contain ImplicitConfirm Extension    ${pki_message}
+    IF    ${ALLOW_IMPLICIT_CONFIRM}
+        PKIMessage Must Contain ImplicitConfirm Extension    ${pki_message}
+    END
     ${der_cert}=    Get Asn1 Value As DER   ${pki_message}    extraCerts/0
     Log Base64    ${der_cert}
     Certificate Must Be Valid    ${der_cert}

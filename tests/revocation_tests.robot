@@ -8,6 +8,7 @@ Documentation       General tests for CMP Revocation and Revive Requests logic, 
 ...                 allow certificate revocation or may allow revocation but not certificate revival.
 
 Resource            ../resources/keywords.resource
+Resource            ../resources/profile.resource
 Library             Collections
 Library             OperatingSystem
 Library             String
@@ -559,6 +560,8 @@ Regenerate Cert For RR Tests
     ...             - The newly issued certificate.
     ...             - The private key for the certificate.
     [Tags]    setup
+    # This suite replaces the default test setup of tests/__init__.robot, so it applies the profile here.
+    Skip If Excluded By Profile
     ${cert}   ${key}=   Issue New Cert For Testing
     VAR    ${REVOCATION_CERT}=    ${cert}    scope=GlOBAL
     VAR    ${REVOCATION_KEY}=    ${key}    scope=GlOBAL

@@ -27,24 +27,28 @@ help:
 # By default, run the tests against the local environment from config/local.resource
 # You can override it, e.g., `make test env=cloudpki`
 env ?= cloudpki
+# Optionally select a CMP profile for the tests and the Mock CA, e.g. `make test-mock-ca profile=gppcmp`.
+# Names as in config/cmp-profile-<name>.yaml; `cmp` is config/YamlVariables.yaml. Without it nothing changes.
+PROFILE_FILE = $(if $(filter cmp,$(profile)),config/YamlVariables.yaml,config/cmp-profile-$(profile).yaml)
+ROBOT_PROFILE = $(if $(profile),--variable CMP_PROFILE_FILE:$(abspath $(PROFILE_FILE)))
 test: check_ejbca
     # Run the compliance tests, using the environment specified by the `env` variable.
     # The results will be stored in the reports/ directory.
     # Per default will only run the tests that are not marked as verbose-tests.
-	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports --variable environment:$(env) tests
+	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports $(ROBOT_PROFILE) --variable environment:$(env) tests
 
 test-verbose:
 	# Run the compliance tests, using the environment specified by the `env` variable.
 	# The results will be stored in the reports/ directory.
 	# This will run all tests, including those marked as verbose-tests.
     # To ensure compliance in deepth, you can run this command.
-	robot --pythonpath=./ --outputdir=reports --variable environment:$(env) tests
+	robot --pythonpath=./ --outputdir=reports $(ROBOT_PROFILE) --variable environment:$(env) tests
 
 # As above, but keep the results in timestamped subdirectories, so they keep accumulating. This is useful because you
 # won't overwrite test reports from previous runs, which may contain interesting information about exotic errors you
 # encountered.
 testlog:
-	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports/`date +%Y-%m-%d_%H-%M_%B-%d` --variable environment:$(env) tests
+	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports/`date +%Y-%m-%d_%H-%M_%B-%d` $(ROBOT_PROFILE) --variable environment:$(env) tests
 
 
 DOCKERFILE_UNITTEST = data/dockerfiles/Dockerfile.base
@@ -109,26 +113,26 @@ show-outdated:
 	uv tree --outdated --depth 1
 
 dryrun:
-	robot --dryrun --pythonpath=./ --variable environment:$(env) tests tests_pq_and_hybrid  tests_mock_ca
+	robot --dryrun --pythonpath=./ $(ROBOT_PROFILE) --variable environment:$(env) tests tests_pq_and_hybrid  tests_mock_ca
 
 test-pq-hybrid:
     # Start the tests for PQ and Hybrid algorithms/mechanisms.
-	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports --variable environment:$(env) tests_pq_and_hybrid
+	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports $(ROBOT_PROFILE) --variable environment:$(env) tests_pq_and_hybrid
 
 test-pq-hybrid-verbose:
     # Start the tests for PQ and Hybrid algorithms/mechanisms.
-	robot --pythonpath=./ --exclude "composite-kemANDfrodokem" --outputdir=reports --variable environment:$(env) tests_pq_and_hybrid
+	robot --pythonpath=./ --exclude "composite-kemANDfrodokem" --outputdir=reports $(ROBOT_PROFILE) --variable environment:$(env) tests_pq_and_hybrid
 
 start-mock-ca:
-	python ./mock_ca/ca_handler.py
+	python ./mock_ca/ca_handler.py $(if $(profile),--profile-file $(PROFILE_FILE))
 
 test-mock-ca:
     # exclude resource-intensive for faster execution.
 	# robot --exclude resource-intensive --pythonpath=./ --outputdir=reports --variable environment:mock_ca tests/lwcmp.robot
-	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports --variable environment:mock_ca tests tests_mock_ca tests_pq_and_hybrid
+	robot --pythonpath=./ --exclude verbose-tests --outputdir=reports $(ROBOT_PROFILE) --variable environment:mock_ca tests tests_mock_ca tests_pq_and_hybrid
 
 test-mock-ca-verbose:
 	# Run the compliance tests, using the environment specified by the `env` variable.
 	# The results will be stored in the reports/ directory.
 	# This will run all tests, including those marked as verbose-tests.
-	robot --pythonpath=./ --outputdir=reports --variable environment:mock_ca tests tests_mock_ca tests_pq_and_hybrid
+	robot --pythonpath=./ --outputdir=reports $(ROBOT_PROFILE) --variable environment:mock_ca tests tests_mock_ca tests_pq_and_hybrid
