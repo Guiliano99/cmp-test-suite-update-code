@@ -9,7 +9,6 @@ CMP implementations.
 
 - `basic.robot`: General client tests, laid out like the server-side `tests/basic.robot`.
   They also check the PKIMessages the client puts on the wire.
-- `cmp_tests_jinja.robot`: Minimal tests for client-side components that are not yet in `basic.robot`.
 - `cmp_client_setup.resource`: Variables and keywords shared by the suites above.
 - `cmp_wire_utils.py`: Keywords to assert on the captured PKIMessages.
 - `certs`: Contains all required certificates for testing.
@@ -30,31 +29,34 @@ CMP implementations.
    ```bash
    cd client_tests
    robot --pythonpath ../ --pythonpath . --variable ENVIRONMENT:mock_ca basic.robot
-   robot cmp_tests_jinja.robot
    ```
-   The Mock CA keeps state: restart it before running a suite again.
+   Every test enrolls its own key under a unique name, so the suites can run again against the same Mock CA.
 ## Add Custom Client
-1. Define your cmp commands in the test suit: Default is Openssl:
-```bash
-    ${CMP_CLIENT}    openssl
-    ${INITIATION_REQUEST}      ir
-    ${CERTIFICATION_REQUEST}   p10cr
-    ${KEY_UPDATE_REQUEST}      kur
-    ${REVOCATION_REQUEST}      rr
-```
-2. Define all available CLI commands for your cmp client in "cmp_client.py" using jinja, example of openssl:
+1. Select the client with the `CMP_CLIENT` variable. The default is `openssl`:
+   ```bash
+   robot --pythonpath ../ --pythonpath . --variable ENVIRONMENT:mock_ca --variable CMP_CLIENT:<name> basic.robot
+   ```
+2. Define the CLI of your cmp client in "cmp_client.py" using jinja, under the name `<name>`.
+   Example of openssl, the options the tests pass are `cmd`, `server`, `ref`, `secret`, `subject`,
+   `recipient`, `csr`, `newkey`, `certout`, `unprotected_requests`, `implicit_confirm`, `reqout`
+   and `rspout`:
    ```python
     openssl = """
         openssl cmp
         -cmd {{ cmd }}
         -server {{ server }}
-        -subject {{ subject }}
-        -secret {{ secret }}
+        {% if secret %}-secret {{ secret }}{% endif %}
         -ref {{ ref | default('NULL-DN') }}
+        {% if subject %}-subject {{ subject }}{% endif %}
         {% if recipient %}-recipient {{ recipient }}{% endif %}
         {% if csr %}-csr {{ csr }}{% endif %}
         {% if newkey %}-newkey {{ newkey }}{% endif %}
         {% if certout %}-certout {{ certout }}{% endif %}
         {% if unprotected_requests %}-unprotected_requests{% endif %}
+        {% if implicit_confirm %}-implicit_confirm{% endif %}
+        {% if reqout %}-reqout {{ reqout }}{% endif %}
+        {% if rspout %}-rspout {{ rspout }}{% endif %}
         """
    ```
+   The wire checks read the messages from `reqout` and `rspout`, so a client without these options
+   can only run the tests that check the exit status.

@@ -11,13 +11,12 @@ Documentation       General tests for the CMP client, not necessarily specific t
 ...
 ...                Tests specific to the lightweight CMP profile live in `lwcmp.robot`.
 ...
-...                Run from `client_tests/` against a fresh Mock CA with:
+...                Run from `client_tests/` with the Mock CA running:
 ...                    robot --pythonpath ../ --pythonpath . --variable ENVIRONMENT:mock_ca basic.robot
 
 Resource            cmp_client_setup.resource
 
 Suite Setup         Prepare Output Directory
-Test Tags           ir    mac
 
 
 *** Test Cases ***
@@ -35,7 +34,7 @@ IR 01 - Valid MAC-Protected IR Should Succeed And Be Conformant On The Wire
     ...                  shared-secret name (N5-03).
     ...                - Section 4.1: public key and subject present in certTemplate (G-02).
     ...                - Section 3.2: protection present (P-02).
-    [Tags]    positive    rfc9483
+    [Tags]    ir    mac    positive    rfc9483
     ${cn}=    Unique Name    ir
     VAR    ${key}=    ${OUT_DIR}/${cn}.key
     VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
@@ -121,7 +120,7 @@ IR 02 - IR With Wrong Shared Secret Should Fail MAC Validation
     ...                protection does not validate MUST be rejected. The client must fail
     ...                the operation with a MAC validation error and must not produce a
     ...                certificate.
-    [Tags]    negative    secret
+    [Tags]    ir    mac    negative    secret
     ${cn}=    Unique Name    ir02
     VAR    ${key}=    ${OUT_DIR}/${cn}.key
     VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
@@ -151,7 +150,7 @@ IR 03 - Issued Certificate Is Parseable And Matches The Request
     ...                  issued certificate in extraCerts.
     ...                No `-implicit_confirm` is passed, so the client must also complete the
     ...                explicit confirmation (G-01, N1-05): ir/ip, then certConf/pkiConf.
-    [Tags]    positive    validation    certconf
+    [Tags]    ir    mac    positive    validation    certconf
     ${cn}=    Unique Name    ir03
     VAR    ${key}=    ${OUT_DIR}/${cn}.key
     VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
@@ -191,3 +190,106 @@ IR 03 - Issued Certificate Is Parseable And Matches The Request
     # E-03: chain of the newly issued certificate present in extraCerts
     ${chain_len}=    ASN1 Sequence Length    ${rsp}    extraCerts
     Should Be True    ${chain_len} > 0
+
+P10CR 01 - Unprotected P10CR Should Fail
+    [Documentation]    According to RFC 9483, Section 3.2 and 3.5, messages without
+    ...                protection MUST be rejected (except error messages). This test sends
+    ...                a p10cr with -unprotected_requests and expects the client to fail
+    ...                message protection validation.
+    [Tags]    p10cr    negative    unprotected
+    ${cn}=    Unique Name    p10cr01
+    VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=p10cr
+    ...    server=${CMP_URL}
+    ...    ref=${cn}
+    ...    unprotected_requests=True
+    ...    csr=certs/csr_p10cr-client-3.pem
+    ...    certout=${cert}
+    Run CMP And Assert Failure    ${args}    msg signature verification failed
+    File Should Not Exist    ${cert}
+
+P10CR 02 - P10CR Without A CSR Should Fail Client Input Validation
+    [Documentation]    According to RFC 9483, Section 4.1.4, a p10cr message carries a
+    ...                PKCS#10 CertificationRequest. Without a CSR the client cannot build
+    ...                the request and MUST reject the invocation locally.
+    [Tags]    p10cr    negative    malformed
+    ${cn}=    Unique Name    p10cr02
+    VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=p10cr
+    ...    server=${CMP_URL}
+    ...    ref=${cn}
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    certout=${cert}
+    Run CMP And Assert Failure    ${args}    missing PKCS#10 CSR for p10cr
+    File Should Not Exist    ${cert}
+
+P10CR 03 - Valid P10CR With CSR And MAC Protection Should Pass
+    [Documentation]    According to RFC 9483, Section 4.1.4, a p10cr enrolls from an
+    ...                existing PKCS#10 CSR:
+    ...                - the PKCS#10 version MUST be 0 (N4-02), the subject public key info
+    ...                  MUST be complete (N4-04) and the self-signature for
+    ...                  proof-of-possession MUST be present (N4-05);
+    ...                - the cp response MUST carry certReqId -1 (N4-01) and no caPubs
+    ...                  (N2-03);
+    ...                - the request is MAC-protected with sender and senderKID carrying
+    ...                  the shared-secret name (N5-02, N5-03).
+    ...                The -ref value MUST match the CSR subject CN exactly (the Mock CA
+    ...                enforces sender == senderKID).
+    [Tags]    p10cr    mac    positive    csr
+    ${cn}=    Unique Name    p10cr03
+    VAR    ${key}=    ${OUT_DIR}/${cn}.key
+    VAR    ${csr}=    ${OUT_DIR}/${cn}.csr
+    VAR    ${cert}=    ${OUT_DIR}/${cn}.cert
+    VAR    ${reqout}=    ${OUT_DIR}/${cn}.req
+    VAR    ${rspout}=    ${OUT_DIR}/${cn}.rsp
+    Run    openssl genrsa -out ${key} 2048
+    Run    openssl req -new -key ${key} -subj /CN=${cn} -out ${csr}
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=p10cr
+    ...    server=${CMP_URL}
+    ...    ref=${cn}
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    csr=${csr}
+    ...    certout=${cert}
+    ...    reqout=${reqout}
+    ...    rspout=${rspout}
+    Run CMP And Assert OK    ${args}
+    File Should Exist    ${cert}
+    ${req}=    Parse PKI Message From File    ${reqout}
+    ${rsp}=    Parse PKI Message From File    ${rspout}
+    ${req_type}=    Get CMP Message Type    ${req}
+    Should Be Equal    ${req_type}    p10cr
+    # N4-02: PKCS#10 version is 0
+    ${p10_version}=    Get Asn1 Value As Number    ${req}    body/p10cr/certificationRequestInfo/version
+    Should Be Equal As Integers    ${p10_version}    0
+    # N4-03: EE subject name carried in the subject field
+    ${sub_set}=    Asn1 Field Is Set    ${req}    body/p10cr/certificationRequestInfo/subject
+    Should Be True    ${sub_set}
+    # N4-04: subject public key info complete
+    ${spki_set}=    Asn1 Field Is Set    ${req}    body/p10cr/certificationRequestInfo/subjectPublicKeyInfo
+    Should Be True    ${spki_set}
+    # N4-05: self-signature for proof-of-possession present
+    ${sig_set}=    Asn1 Field Is Set    ${req}    body/p10cr/signature
+    Should Be True    ${sig_set}
+    # N5-02 / N5-03: MAC protection, senderKID carries the shared-secret name
+    ${prot_type}=    Get Protection Type From PKIMessage    ${req}
+    Should Be Equal    ${prot_type}    mac
+    ${skid}=    Get Asn1 Value As String    ${req}    header.senderKID
+    Should Be Equal    ${skid}    ${cn}
+    # N4-01: cp response, status accepted, certReqId -1
+    ${rsp_type}=    Get CMP Message Type    ${rsp}
+    Should Be Equal    ${rsp_type}    cp
+    ${status}=    Get Status From PKIMessage    ${rsp}
+    Should Be Equal    ${status}    accepted
+    ${req_id}=    Get CertReqId From PKIMessage    ${rsp}
+    Should Be Equal As Integers    ${req_id}    -1
+    # N2-03: caPubs absent in the cp response
+    ${capubs_set}=    Asn1 Field Is Set    ${rsp}    body/cp/caPubs
+    Should Not Be True    ${capubs_set}
