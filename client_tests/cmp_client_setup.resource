@@ -52,15 +52,20 @@ ${OUT_DIR}                  /tmp/cmp_client_tests
 ${TS}                       ${None}
 
 # OIDs used for on-wire assertions
-@{MSG_MAC_ALG_OIDS}         1.2.840.113533.7.66.13    1.2.840.113549.1.5.14
-${OID_IMPLICIT_CONFIRM}     1.3.6.1.5.5.7.4.13
-${OID_REVOCATION_REASON}    2.5.29.21
+@{MSG_MAC_ALG_OIDS}             1.2.840.113533.7.66.13    1.2.840.113549.1.5.14
+${OID_IMPLICIT_CONFIRM}         1.3.6.1.5.5.7.4.13
+${OID_CA_CERTS}                 1.3.6.1.5.5.7.4.17
+${OID_CERT_REQ_TEMPLATE}        1.3.6.1.5.5.7.4.19
+${OID_REVOCATION_REASON}        2.5.29.21
 
 
 *** Keywords ***
 Prepare Output Directory
     [Documentation]    Create the output directory and a run suffix that is unique per suite run.
+    ...                Also create the directory `Verify Cert Chain OpenSSL` expects relative to the
+    ...                working directory (it only creates `data/tmp_cert_check`, not `data`).
     Run    mkdir -p ${OUT_DIR}
+    Run    mkdir -p data/tmp_cert_check
     ${TS}=    Evaluate    int(__import__('time').time())
     Set Suite Variable    ${TS}  # robocop: off=DEPR05 -- RF 7 VAR cannot execute keyword calls; Set Suite Variable is the functional equivalent
 
@@ -125,6 +130,26 @@ First ExtraCert Must Be
     ${first_der}=    Encode To Der    ${first}
     ${expected_der}=    Load And Decode PEM File    ${cert_file}
     Should Be Equal    ${first_der}    ${expected_der}
+
+Create Sender Certificate
+    [Documentation]    `openssl cmp` takes the sender name of a genm from -cert, also when the message
+    ...                is MAC-protected (-subject is ignored). Create a throwaway certificate with
+    ...                that name; its key protects nothing.
+    [Arguments]    ${cn}
+    VAR    ${cert}=    ${OUT_DIR}/${cn}.sender.pem
+    VAR    ${key}=    ${OUT_DIR}/${cn}.sender.key
+    Run    openssl req -x509 -newkey ed25519 -nodes -keyout ${key} -subj /CN=${cn} -days 1 -out ${cert}
+    File Should Exist    ${cert}
+    RETURN    ${cert}
+
+Sender And SenderKID Must Be
+    [Documentation]    Under MAC protection sender and senderKID carry the same name (RFC 9483,
+    ...                Section 3.1).
+    [Arguments]    ${pki_message}    ${name}
+    ${sender}=    PKIMessage Sender Name    ${pki_message}
+    Should Be Equal    ${sender}    ${name}
+    ${skid}=    Get Asn1 Value As String    ${pki_message}    header.senderKID
+    Should Be Equal    ${skid}    ${name}
 
 Parse PKI Message From File
     [Documentation]    Read a DER-encoded PKIMessage from `path` and return the parsed object.
