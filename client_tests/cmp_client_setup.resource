@@ -52,14 +52,19 @@ ${OUT_DIR}                  /tmp/cmp_client_tests
 ${TS}                       ${None}
 
 # OIDs used for on-wire assertions
-${OID_IMPLICIT_CONFIRM}     1.3.6.1.5.5.7.4.13
-${OID_REVOCATION_REASON}    2.5.29.21
+${OID_IMPLICIT_CONFIRM}         1.3.6.1.5.5.7.4.13
+${OID_CA_CERTS}                 1.3.6.1.5.5.7.4.17
+${OID_CERT_REQ_TEMPLATE}        1.3.6.1.5.5.7.4.19
+${OID_REVOCATION_REASON}        2.5.29.21
 
 
 *** Keywords ***
 Prepare Output Directory
     [Documentation]    Create the output directory and a run suffix that is unique per suite run.
+    ...                Also create the directory `Verify Cert Chain OpenSSL` expects relative to the
+    ...                working directory (it only creates `data/tmp_cert_check`, not `data`).
     Run    mkdir -p ${OUT_DIR}
+    Run    mkdir -p data/tmp_cert_check
     ${TS}=    Evaluate    int(__import__('time').time())
     Set Suite Variable    ${TS}  # robocop: off=DEPR05 -- RF 7 VAR cannot execute keyword calls; Set Suite Variable is the functional equivalent
 

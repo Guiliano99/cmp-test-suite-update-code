@@ -368,3 +368,75 @@ RR 02 - Revocation Request Without Inputs Should Fail
     ...    cmd=rr
     ...    server=${CMP_URL}
     Run CMP And Assert Failure    ${args}    must give -key or -secret
+
+GENM 01 - Get CA Certs Should Return The CA Certificate Sequence
+    [Documentation]    According to RFC 9483, Section 4.3.1, a general message requests the
+    ...                CA certificates with infoType caCerts and no infoValue (CA-01); the
+    ...                genp response carries a sequence of certificates (CA-02) and matches
+    ...                the requested OID (SM-03).
+    [Tags]    genm    mac    positive
+    ${tag}=    Unique Name    genm01
+    VAR    ${cacertsout}=    ${OUT_DIR}/${tag}.cacerts.pem
+    VAR    ${reqout}=    ${OUT_DIR}/${tag}.req
+    VAR    ${rspout}=    ${OUT_DIR}/${tag}.rsp
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=genm
+    ...    server=${CMP_URL}
+    ...    infotype=caCerts
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    cacertsout=${cacertsout}
+    ...    reqout=${reqout}
+    ...    rspout=${rspout}
+    Run CMP And Assert OK    ${args}
+    File Should Exist    ${cacertsout}
+    ${req}=    Parse PKI Message From File    ${reqout}
+    ${rsp}=    Parse PKI Message From File    ${rspout}
+    ${req_type}=    Get CMP Message Type    ${req}
+    Should Be Equal    ${req_type}    genm
+    ${n}=    ASN1 Sequence Length    ${req}    body/genm
+    Should Be Equal As Integers    ${n}    1
+    # CA-01: request carries no infoValue
+    ${iv_set}=    Asn1 Field Is Set    ${req}    body/genm/0/infoValue
+    Should Not Be True    ${iv_set}
+    # SM-03: response matches the requested OID
+    ${req_oid}=    Get Asn1 Value As String    ${req}    body/genm/0/infoType
+    Should Be Equal    ${req_oid}    ${OID_CA_CERTS}
+    ${rsp_oid}=    Get Asn1 Value As String    ${rsp}    body/genp/0/infoType
+    Should Be Equal    ${rsp_oid}    ${OID_CA_CERTS}
+    Validate Get CA Certs    ${rsp}
+
+GENM 02 - Get CertReqTemplate Should Return A Valid Template
+    [Documentation]    According to RFC 9483, Section 4.3.3, a general message requests the
+    ...                certificate request template with infoType certReqTemplate; the genp
+    ...                response carries a CertReqTemplateValues with a valid keySpec
+    ...                (RT-01, RT-06) and no subjectPublicKeyInfo (RT-02).
+    [Tags]    genm    mac    positive
+    ${tag}=    Unique Name    genm02
+    VAR    ${template}=    ${OUT_DIR}/${tag}.template.cnf
+    VAR    ${reqout}=    ${OUT_DIR}/${tag}.req
+    VAR    ${rspout}=    ${OUT_DIR}/${tag}.rsp
+    ${args}=    Get CMP Command
+    ...    ${CMP_CLIENT}
+    ...    cmd=genm
+    ...    server=${CMP_URL}
+    ...    infotype=certReqTemplate
+    ...    secret=${CMP_SECRET}
+    ...    recipient=${CMP_RECIPIENT}
+    ...    template=${template}
+    ...    reqout=${reqout}
+    ...    rspout=${rspout}
+    Run CMP And Assert OK    ${args}
+    File Should Exist    ${template}
+    ${req}=    Parse PKI Message From File    ${reqout}
+    ${rsp}=    Parse PKI Message From File    ${rspout}
+    ${req_type}=    Get CMP Message Type    ${req}
+    Should Be Equal    ${req_type}    genm
+    # RT-01: request carries no infoValue
+    ${iv_set}=    Asn1 Field Is Set    ${req}    body/genm/0/infoValue
+    Should Not Be True    ${iv_set}
+    # SM-03 / RT-01: response matches the requested certReqTemplate OID
+    ${rsp_oid}=    Get Asn1 Value As String    ${rsp}    body/genp/0/infoType
+    Should Be Equal    ${rsp_oid}    ${OID_CERT_REQ_TEMPLATE}
+    Validate Get Certificate Request Template    ${rsp}    must_be_present=True

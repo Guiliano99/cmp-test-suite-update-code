@@ -31,6 +31,9 @@ openssl cmp
 {% if trusted %}-trusted {{ trusted }}{% endif %}
 {% if extracerts %}-extracerts {{ extracerts }}{% endif %}
 {% if ignore_keyusage %}-ignore_keyusage{% endif %}
+{% if infotype %}-infotype {{ infotype }}{% endif %}
+{% if cacertsout %}-cacertsout {{ cacertsout }}{% endif %}
+{% if template %}-template {{ template }}{% endif %}
 """
 
 gencmpclient = """
