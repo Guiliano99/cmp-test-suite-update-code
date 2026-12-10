@@ -7,7 +7,11 @@ SPDX-License-Identifier: Apache-2.0
 This folder contains an experimental draft for test cases of client-side
 CMP implementations.
 
-- `cmp_tests_jinja.robot`: Main test suite for client-side components.
+- `basic.robot`: General client tests, laid out like the server-side `tests/basic.robot`.
+  They also check the PKIMessages the client puts on the wire.
+- `cmp_tests_jinja.robot`: Minimal tests for client-side components that are not yet in `basic.robot`.
+- `cmp_client_setup.resource`: Variables and keywords shared by the suites above.
+- `cmp_wire_utils.py`: Keywords to assert on the captured PKIMessages.
 - `certs`: Contains all required certificates for testing.
 - `cmp_client.py`: Defines the commands for CMP clients.
 
@@ -25,8 +29,10 @@ CMP implementations.
 3. Run tests:
    ```bash
    cd client_tests
+   robot --pythonpath ../ --pythonpath . --variable ENVIRONMENT:mock_ca basic.robot
    robot cmp_tests_jinja.robot
    ```
+   The Mock CA keeps state: restart it before running a suite again.
 ## Add Custom Client
 1. Define your cmp commands in the test suit: Default is Openssl:
 ```bash
