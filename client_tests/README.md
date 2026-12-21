@@ -11,6 +11,8 @@ CMP implementations.
 - `certs`: Contains all required certificates for testing.
 - `cmp_client.py`: Defines the commands for CMP clients.
 
+What the tests cover is described in [CLIENT_TEST_COVERAGE.md](../CLIENT_TEST_COVERAGE.md).
+
 
 ## Running Tests
 
