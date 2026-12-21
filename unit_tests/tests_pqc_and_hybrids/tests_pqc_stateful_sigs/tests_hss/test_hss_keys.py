@@ -6,6 +6,7 @@ import unittest
 
 from pq_logic.keys.stateful_sig_keys import HSSPrivateKey, HSSPublicKey
 from pq_logic.keys.pq_stateful_sig_factory import PQStatefulSigFactory
+from resources.exceptions import InvalidKeyData
 from resources.keyutils import generate_key, load_private_key_from_file
 from resources.typingutils import PrivateKey
 
@@ -53,6 +54,17 @@ class TestHSSKeys(unittest.TestCase):
         self.assertIn(self.SHA256_ALG, algorithms)
         generated = PQStatefulSigFactory.generate_pq_stateful_key(self.SHA256_ALG, length=2)
         self._ensure_hss_private_key(generated)
+
+    def test_from_public_bytes_rejects_wrong_length(self):
+        """
+        GIVEN HSS public key bytes which are one byte too short or too long.
+        WHEN loading them,
+        THEN should InvalidKeyData be raised.
+        """
+        data = HSSPrivateKey(self.SHA256_ALG).public_key().public_bytes_raw()
+        for bad in (data[:-1], data + b"\x00"):
+            with self.subTest(length=len(bad)), self.assertRaises(InvalidKeyData):
+                HSSPublicKey.from_public_bytes(bad)
 
     def test_can_verify_with_ops_requires_sha2(self):
         """
