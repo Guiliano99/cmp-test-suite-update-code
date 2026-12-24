@@ -2780,10 +2780,7 @@ Protect With MAC
     ${bad_sender_kid}=  Get From Dictionary    ${params}   bad_sender_kid  ${False}
     ${bad_message_check}=  Get From Dictionary    ${params}   bad_message_check  ${False}
     IF  ${bad_sender_kid}
-        ${sender}=   Get From Dictionary    ${params}   sender
-        ${pki_message}=  Patch SenderKID    ${pki_message}    ${sender}   negative=True
-    ELSE
-        ${pki_message}=  Patch SenderKID    ${pki_message}    ${ISSUED_CERT}
+        ${pki_message}=  Patch SenderKID    ${pki_message}    for_mac=True   negative=True
     END
     ${prot_body}=    Protect PKIMessage    ${pki_message}    ${DEFAULT_MAC_ALGORITHM}
     ...              password=${PRESHARED_SECRET}   bad_message_check=${bad_message_check}
@@ -3134,7 +3131,7 @@ Build With Bad MAC SenderKID
     [Documentation]    Build requests with a bad senderKID for a MAC protected PKIMessage.
     [Arguments]    ${body_name}
     ${body}=  Build Body By Name    ${body_name}   ${None}   bad_sender_kid=True
-    ...       do_patch=${False}   use_mac=True   sender=${SENDER}
+    ...       do_patch=${False}   use_mac=True   sender=${SENDER}   for_mac=True
     ${response}=   Exchange PKIMessage    ${body}
     Validate Negative Response   ${response}   ${body_name}   badMessageCheck   True
 
@@ -3142,7 +3139,7 @@ Build Bad MAC Protected Message
     [Documentation]    Build requests with a MAC protected PKIMessage, which is not allowed.
     [Arguments]    ${body_name}
     ${body}=  Build Body By Name    ${body_name}   ${None}   bad_message_check=True
-    ...       do_patch=${False}   use_mac=True   sender=${SENDER}   sender_kid=${SENDER}
+    ...       do_patch=${False}   use_mac=True   sender=${SENDER}   for_mac=True
     ${response}=   Exchange PKIMessage    ${body}
     Validate Negative Response   ${response}   ${body_name}   badMessageCheck   True
 

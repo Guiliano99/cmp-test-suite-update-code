@@ -289,7 +289,7 @@ openssl req -new -key "$OUTDIR/new-private-key-rsa.pem" -subj "/CN=Hans the Test
 openssl cmp -cmd ir \
   -server http://localhost:5000/issuing \
   -recipient "/CN=Hans the Tester" \
-  -ref "CN=Hans the Tester" \
+  -ref "Hans the Tester" \
   -subject "/CN=Hans the Tester" \
   -csr "$OUTDIR/csr-rsa.pem" \
   -secret pass:SiemensIT \

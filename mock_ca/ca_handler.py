@@ -569,7 +569,7 @@ class CAHandler:
                     ss = self.protection_handler.kem_shared_secret.get_shared_secret(request_msg)
                     if ss is not None:
                         response = patch_sender(response, sender_name=self.sender)
-                        response = patch_senderkid(response, self.sender.encode("utf-8"))
+                        response = patch_senderkid(response, for_mac=True)
                         response = protect_pkimessage_kem_based_mac(
                             pki_message=response,
                             shared_secret=self.pre_shared_secret,

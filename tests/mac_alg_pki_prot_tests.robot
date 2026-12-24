@@ -229,7 +229,7 @@ Request With MAC Algorithm
     ${new_key}=  Generate Default Key
     ${cm}=   Get Next Common Name
     ${ir}=   Build Ir From Key    ${new_key}   ${cm}   for_mac=${SUPPORT_DIRECTORY_CHOICE_FOR_MAC_PROTECTION}
-    ...                sender_kid=${SENDER}    recipient=${RECIPIENT}   sender=${SENDER}
+    ...                recipient=${RECIPIENT}   sender=${SENDER}
     ${protected_ir}=   Protect PKIMessage  ${ir}  ${protection}
     ...                password=${pwd}
     ...                hash_alg=${hash_alg}
