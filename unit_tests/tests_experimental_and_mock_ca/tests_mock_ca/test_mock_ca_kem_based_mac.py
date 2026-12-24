@@ -297,7 +297,7 @@ class TestCMPKEMBasedMAC(unittest.TestCase):
         cert_conf = build_cert_conf_from_resp(
             response,
             sender="CN=Hans the Tester",
-            sender_kid=b"CN=Hans the Tester",
+            sender_kid=b"Hans the Tester",
             recipient="CN=Mock-CA",
             for_mac=True,
             sender_nonce=os.urandom(16),
