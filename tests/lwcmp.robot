@@ -107,24 +107,24 @@ CA MUST Support IR With implicitConfirm And PBMAC1 Protection
 
 Response PKIMessage Header Must Include All Required Fields
     [Documentation]    According to RFC 9483, Section 3 and 4, the server must include required fields in the
-    ...    PKIMessage header when responding to a PKCS #10 certificate request (p10cr). This test
+    ...    PKIMessage header when responding to an Initialization Request (ir). This test
     ...    verifies that the server response contains header fields such as pvno, sender, recipient,
-    ...    protectionAlg, transactionID, and senderNonce.
-    [Tags]    header    p10cr    rfc9483-header   minimal
+    ...    protectionAlg, transactionID, and senderNonce. The `implicitConfirm` extension is not checked,
+    ...    because granting it is up to the server (Section 4.1.1).
+    [Tags]    header    ir    rfc9483-header   minimal
     ${cert_template}    ${key}=    Generate CertTemplate For Testing
-    ${p10cr}=    Build Ir From Key    ${key}   cert_template=${cert_template}  for_mac=True
+    ${ir}=    Build Ir From Key    ${key}   cert_template=${cert_template}  for_mac=True
     ...          recipient=${RECIPIENT}    sender=${SENDER}   implicit_confirm=${True}
-    ${protected_p10cr}=    Protect PKIMessage    ${p10cr}    protection=pbmac1    password=${PRESHARED_SECRET}
-    ${pki_message}=    Exchange PKIMessage    ${protected_p10cr}
+    ${protected_ir}=    Protect PKIMessage    ${ir}    protection=pbmac1    password=${PRESHARED_SECRET}
+    ${pki_message}=    Exchange PKIMessage    ${protected_ir}
     Asn1 Must Contain Fields    ${pki_message["header"]}   pvno,sender,recipient,protectionAlg,transactionID,senderNonce
-    Sender And Recipient Nonces Must Match    ${protected_p10cr}    ${pki_message}
+    Sender And Recipient Nonces Must Match    ${protected_ir}    ${pki_message}
     SenderNonce Must Be At Least 128 Bits Long    ${pki_message}
-    PKIMessage Must Contain ImplicitConfirm Extension    ${pki_message}
     ${der_cert}=    Get Asn1 Value As DER   ${pki_message}    extraCerts/0
     Log Base64    ${der_cert}
     Certificate Must Be Valid    ${der_cert}
-    Response Time Must Be Fresh    ${protected_p10cr}    ${pki_message}
-    MAC Protection Algorithms Must Match    ${protected_p10cr}    ${pki_message}
+    Response Time Must Be Fresh    ${protected_ir}    ${pki_message}
+    MAC Protection Algorithms Must Match    ${protected_ir}    ${pki_message}
     Verify PKIMessage Protection    ${pki_message}   password=${PRESHARED_SECRET}
     PKIMessage Body Type Must Be    ${pki_message}    ip
 
