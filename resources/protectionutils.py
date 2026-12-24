@@ -807,11 +807,14 @@ def _prepare_mac_alg_id(protection: str, **params) -> rfc9480.AlgorithmIdentifie
     elif protection_type == ProtectionAlgorithm.PBMAC1:
         prot_alg_id["algorithm"] = rfc8018.id_PBMAC1
         salt = convertutils.str_to_bytes(params.get("salt") or os.urandom(16))
+        hash_alg = params.get("hash_alg", "sha512")
+        # RFC 2104 Section 3: HMAC keys shorter than the hash output are strongly discouraged.
+        length = params.get("length", hash_name_to_instance(hash_alg.lower()).digest_size)
         pbmac1_parameters = prepare_alg_ids.prepare_pbmac1_parameters(
             salt=salt,
             iterations=int(params.get("iterations", 262144)),
-            length=int(params.get("length", 32)),
-            hash_alg=params.get("hash_alg", "sha512"),
+            length=int(length),
+            hash_alg=hash_alg,
         )
         prot_alg_id["parameters"] = pbmac1_parameters
 
@@ -858,11 +861,14 @@ def _prepare_prot_alg_id(
     elif protection_type == ProtectionAlgorithm.PBMAC1:
         prot_alg_id["algorithm"] = rfc8018.id_PBMAC1
         salt = convertutils.str_to_bytes(params.get("salt", os.urandom(16)))
+        hash_alg = params.get("hash_alg", "sha512")
+        # RFC 2104 Section 3: HMAC keys shorter than the hash output are strongly discouraged.
+        length = params.get("length", hash_name_to_instance(hash_alg.lower()).digest_size)
         pbmac1_parameters = prepare_alg_ids.prepare_pbmac1_parameters(
             salt=salt,
             iterations=int(params.get("iterations", 262144)),
-            length=int(params.get("length", 32)),
-            hash_alg=params.get("hash_alg", "sha512"),
+            length=int(length),
+            hash_alg=hash_alg,
         )
         prot_alg_id["parameters"] = pbmac1_parameters
 

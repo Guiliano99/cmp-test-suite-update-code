@@ -10,7 +10,12 @@ from resources.certbuildutils import generate_certificate
 from resources.exceptions import BadMacProtection
 from resources.keyutils import load_private_key_from_file
 from resources.oid_mapping import may_return_oid_to_name
-from resources.protectionutils import protect_pkimessage, verify_pkimessage_protection
+from resources.protectionutils import (
+    compute_and_prepare_mac,
+    patch_protection_alg,
+    protect_pkimessage,
+    verify_pkimessage_protection,
+)
 
 from unit_tests.utils_for_test import build_pkimessage, de_and_encode_pkimessage
 
@@ -138,6 +143,63 @@ class TestPKIMessageProtection(unittest.TestCase):
         protected_msg = protect_pkimessage(pki_message=self.pki_message, protection="pbmac1", password=PASSWORD)
         with self.assertRaises(BadMacProtection):
             verify_pkimessage_protection(pki_message=protected_msg, password=INVALID_PASSWORD)
+
+    def _get_pbmac1_key_lengths(self, **params):
+        """Return the PBKDF2 `keyLength` set by both functions which prepare the PBMAC1 `AlgorithmIdentifier`."""
+        alg_id, _ = compute_and_prepare_mac(key=PASSWORD, data=b"data", mac_alg="pbmac1", iterations=1, **params)
+        msg = patch_protection_alg(build_pkimessage(), protection="pbmac1", iterations=1, **params)
+        return [
+            int(x["parameters"]["keyDerivationFunc"]["parameters"]["keyLength"])
+            for x in (alg_id, msg["header"]["protectionAlg"])
+        ]
+
+    def test_pbmac1_default_key_length_is_hash_length(self):
+        """
+        GIVEN the hash algorithms supported for PBMAC1 and no `length`.
+        WHEN the PBMAC1 `AlgorithmIdentifier` is prepared,
+        THEN the PBKDF2 `keyLength` is the output length of the HMAC hash (sha512 by default).
+        """
+        lengths = {
+            "sha1": 20,
+            "sha224": 28,
+            "sha256": 32,
+            "SHA256": 32,
+            "sha384": 48,
+            "sha512": 64,
+            "sha3_224": 28,
+            "sha3_256": 32,
+            "sha3_384": 48,
+            "sha3_512": 64,
+        }
+        for hash_alg, length in lengths.items():
+            with self.subTest(hash_alg=hash_alg):
+                self.assertEqual(self._get_pbmac1_key_lengths(hash_alg=hash_alg), [length, length])
+
+        self.assertEqual(self._get_pbmac1_key_lengths(), [64, 64])
+
+    def test_pbmac1_explicit_key_length(self):
+        """
+        GIVEN an explicit `length` which differs from the hash output length.
+        WHEN the PBMAC1 `AlgorithmIdentifier` is prepared,
+        THEN the PBKDF2 `keyLength` is the provided length.
+        """
+        self.assertEqual(self._get_pbmac1_key_lengths(hash_alg="sha512", length=32), [32, 32])
+        self.assertEqual(self._get_pbmac1_key_lengths(length="16"), [16, 16])
+
+    def test_pbmac1_protection_round_trip_key_length(self):
+        """
+        GIVEN a PKIMessage protected using PBMAC1 with different PBKDF2 key lengths.
+        WHEN the DER-decoded PKIMessage is verified,
+        THEN the verification succeeds, because the key length is taken from the `protectionAlg` field.
+        """
+        for params in ({}, {"hash_alg": "sha1"}, {"hash_alg": "sha3_384"}, {"hash_alg": "sha512", "length": 32}):
+            with self.subTest(params=params):
+                protected_msg = protect_pkimessage(
+                    pki_message=self.pki_message, protection="pbmac1", password=PASSWORD, iterations=1000, **params
+                )
+                verify_pkimessage_protection(
+                    pki_message=de_and_encode_pkimessage(protected_msg), password=PASSWORD
+                )
 
     def test_sig_rsa(self):
         """
