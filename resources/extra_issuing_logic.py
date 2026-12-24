@@ -25,6 +25,7 @@ from resources import (
     asn1utils,
     ca_kga_logic,
     certbuildutils,
+    certextractutils,
     certutils,
     cmputils,
     compareutils,
@@ -291,6 +292,8 @@ def validate_kemri_rid_for_encrypted_cert(  # noqa D417 undocumented-param
        - `key`: The KEM key to prepare the expected SubjectKeyIdentifier value. Defaults to `None`.
        - `issuer`: The issuer name to validate against in openssl notation (e.g. `CN=Test-CA`). Defaults to `None`.
        - `serial_number`: The serial number to validate against. Defaults to `None`.
+       - `cert`: The decrypted certificate to validate against, either by its SubjectKeyIdentifier extension
+       or its issuer and serial number. Ignored if `key` is provided. Defaults to `None`.
        - `cert_number`: The certificate number to validate against. Defaults to `0`.
 
     Raises:
@@ -298,12 +301,14 @@ def validate_kemri_rid_for_encrypted_cert(  # noqa D417 undocumented-param
         - `ValueError`: If the RecipientIdentifier is not correctly populated with the expected values.
         - `BadAsn1Data`: If the KEMRecipientInfo decoding has a remainder.
         - `ValueError`: If the `oriType` is not `id_ori_kem`.
-        - `ValueError`: If neither the key or issuer and serial number are provided.
+        - `ValueError`: If neither the key, the certificate or issuer and serial number are provided.
+        - `ValueError`: If the RecipientIdentifier is a SubjectKeyIdentifier, but `cert` does not contain the extension.
 
     Examples:
     --------
     | Validate KEMRI Rid For Encrypted Cert | ${pki_message} | ${key} | ${issuer} | ${serial_number} |
     | Validate KEMRI Rid For Encrypted Cert | ${pki_message} | ${key} | cert_number=1 |
+    | Validate KEMRI Rid For Encrypted Cert | ${pki_message} | cert=${cert} |
 
     """
     body_name = pki_message["body"].getName()
@@ -333,13 +338,23 @@ def validate_kemri_rid_for_encrypted_cert(  # noqa D417 undocumented-param
 
     if key is not None:
         expected_rid = envdatautils.prepare_recipient_identifier(key=key)
+    elif cert is not None and issuer is None and serial_number is None and rid_name == "subjectKeyIdentifier":
+        # RFC 9629 Section 3: the key identifier matches the SKI extension value, which is not
+        # necessarily the SHA-1 hash of the public key (RFC 5280 Section 4.2.1.2).
+        ski = certextractutils.get_subject_key_identifier(cert)
+        if ski is None:
+            raise ValueError(
+                "The RecipientIdentifier is a `subjectKeyIdentifier`, but the certificate "
+                "does not contain the SubjectKeyIdentifier extension."
+            )
+        expected_rid = envdatautils.prepare_recipient_identifier(ski=ski)
     elif issuer is not None and serial_number is not None or cert is not None:
         issuer_and_ser = certbuildutils.prepare_issuer_and_serial_number(
             serial_number=serial_number, issuer=issuer, cert=cert
         )
         expected_rid = envdatautils.prepare_recipient_identifier(key=key, issuer_and_ser=issuer_and_ser)
     else:
-        raise ValueError("Neither the key or issuer and serial number are provided.")
+        raise ValueError("Neither the key, the certificate or issuer and serial number are provided.")
 
     if encoder.encode(rid) != encoder.encode(expected_rid):
         raise ValueError(

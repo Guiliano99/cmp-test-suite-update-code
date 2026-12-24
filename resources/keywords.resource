@@ -1488,11 +1488,10 @@ Validate EncrCert For KEM
     [Tags]    envelopedData  KEM  validate  cert
     [Arguments]    ${response}    ${key}
     PKIStatus Must Be       ${response}    accepted
-    # currently not validate able, because KEM does not allow to see the
-    # the certificate in the response.
-    # So the user has to now, if he expected to either has the `rid` set to the SKI or IssuerAndSerialNumber.
+    # The certificate is only visible after the decryption, so the `rid` is validated afterwards.
+    # RFC 9629 Section 3 allows either the SKI extension value or the IssuerAndSerialNumber.
     ${cert}=    Get EncCert From PKIMessage    ${response}    ee_private_key=${key}    exclude_rid_check=True
-    Validate KEMRI Rid For Encrypted Cert    ${response}   key=${key}
+    Validate KEMRI Rid For Encrypted Cert    ${response}   cert=${cert}
     Validate Migration Certificate KeyUsage    ${cert}
     RETURN    ${cert}
 
