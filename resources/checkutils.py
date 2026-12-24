@@ -571,9 +571,6 @@ def validate_extra_certs(  # noqa D417 undocumented-param
         _check_cmp_protection_for_extra_certs(pki_message, allow_self_signed)
 
 
-# TODO ask alex to maybe always has to start with CN=
-
-
 def _verify_senderkid_for_mac(pki_message: PKIMessageTMP, allow_mac_failure: bool = False) -> None:
     """Verify the `senderKID` and `sender` fields in a PKIMessage for MAC-based protection.
 
@@ -610,7 +607,6 @@ def _verify_senderkid_for_mac(pki_message: PKIMessageTMP, allow_mac_failure: boo
         sender_kid = pki_message["header"]["senderKID"].asOctets().decode("utf-8")
     except UnicodeDecodeError as e:
         raise BadMessageCheck("The senderKID field in the PKIHeader must be a valid UTF-8 string.") from e
-    sender_kid_name = sender_kid.removeprefix("CN=")
 
     cm_name = utils.get_openssl_name_notation(name=sender_name, oids=[rfc5280.id_at_commonName])
 
@@ -620,20 +616,20 @@ def _verify_senderkid_for_mac(pki_message: PKIMessageTMP, allow_mac_failure: boo
         logging.warning("PKIMessage `sender` did not contain a commonName: %s", sender_name.prettyPrint())
         return
 
+    # RFC 9483 Sections 3.1 and 4.1.5: the senderKID is the commonName value, without the "CN=" prefix.
     cm_name = cm_name.removeprefix("CN=")
-    if sender_kid_name != cm_name:
+    if sender_kid != cm_name:
         if not allow_mac_failure:
-            sender_name_formatted = utils.get_openssl_name_notation(name=sender_name)
             raise BadMessageCheck(
                 "PKIMessage Mismatch between the field `sender` and `senderKID` for MAC protection. "
-                f"Expected to be equal! senderKID is: {sender_kid} and sender is: {sender_name_formatted}"
+                f"Expected to be equal! senderKID is: {sender_kid} and the sender commonName is: {cm_name}"
             )
 
         logging.warning(
             "PKIMessage Mismatch between the field `sender` and `senderKID` for MAC protection. "
-            "Expected to be equal! senderKID is: %s and sender is: %s",
+            "Expected to be equal! senderKID is: %s and the sender commonName is: %s",
             sender_kid,
-            sender_name,
+            cm_name,
         )
 
 

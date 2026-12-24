@@ -110,7 +110,7 @@ class TestIssuingAddedProtRequest(unittest.TestCase):
         THEN it should return a correct IP message.
         """
         key = generate_key("rsa")
-        ir = build_ir_from_key(key, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"CN=Hans the Tester")
+        ir = build_ir_from_key(key, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"Hans the Tester")
         prot_ir = protect_pkimessage(ir, "pbmac1", password=b"SiemensIT")
 
         prot_nested = self.add_added_protection_cert(prot_ir)
@@ -123,7 +123,7 @@ class TestIssuingAddedProtRequest(unittest.TestCase):
         )
         # Ensure that the certificate chain is completely added to the message.
         cert_conf = build_cert_conf_from_resp(
-            response, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"CN=Hans the Tester"
+            response, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"Hans the Tester"
         )
         self.assertEqual("certConf", get_cmp_message_type(cert_conf))
 
@@ -134,7 +134,7 @@ class TestIssuingAddedProtRequest(unittest.TestCase):
         THEN it should return a correct IP message and accept the certificate confirmation.
         """
         key = generate_key("rsa")
-        ir = build_ir_from_key(key, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"CN=Hans the Tester", implicit_confirm=False)
+        ir = build_ir_from_key(key, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"Hans the Tester", implicit_confirm=False)
         prot_ir = protect_pkimessage(ir, "pbmac1", password=b"SiemensIT")
 
         prot_nested = self.add_added_protection_cert(prot_ir)
@@ -151,7 +151,7 @@ class TestIssuingAddedProtRequest(unittest.TestCase):
 
         # Ensure that the certificate chain is completely added to the message.
         cert_conf = build_cert_conf_from_resp(
-            response, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"CN=Hans the Tester"
+            response, for_mac=True, sender="CN=Hans the Tester", sender_kid=b"Hans the Tester"
         )
         prot_cert_conf =  protect_pkimessage(cert_conf, "pbmac1", password=b"SiemensIT")
         nested_prot_cert_conf = self.add_added_protection_cert(prot_cert_conf)

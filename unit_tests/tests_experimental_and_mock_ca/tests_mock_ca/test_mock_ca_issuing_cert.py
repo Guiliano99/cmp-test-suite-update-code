@@ -16,6 +16,7 @@ from resources.cmputils import (
     get_cert_from_pkimessage,
     get_pkistatusinfo,
     parse_pkimessage,
+    patch_senderkid,
 )
 from resources.keyutils import generate_key
 from resources.protectionutils import protect_pkimessage
@@ -67,6 +68,22 @@ class TestMockCAIssuing(unittest.TestCase):
         self.assertEqual(ProtectedType.get_protection_type(response), ProtectedType.MAC)
         self.assertEqual(get_openssl_name_notation(response["header"]["sender"]["directoryName"]), "CN=Mock CA")
         self.assertEqual(response["header"]["senderKID"].asOctets(), b"Mock CA")
+
+    def test_mac_protected_request_with_cn_prefix_in_senderkid(self):
+        """
+        GIVEN a MAC-protected certificate request, whose senderKID is the commonName with the "CN=" prefix.
+        WHEN the Mock CA processes the request.
+        THEN the request is rejected with the failInfo `badMessageCheck`.
+        """
+        ir = build_ir_from_key(
+            generate_key("ecc"), common_name="CN=Hans the Tester", sender="CN=Hans the Tester", for_mac=True
+        )
+        ir = patch_senderkid(ir, b"CN=Hans the Tester")
+        prot_ir = protect_pkimessage(ir, "pbmac1", password="SiemensIT")
+        response = self.ca_handler.process_normal_request(parse_pkimessage(try_encode_pyasn1(prot_ir)))
+        status = get_pkistatusinfo(response)
+        self.assertEqual(str(status["status"]), "rejection", display_pki_status_info(response))
+        self.assertTrue(is_bit_set(status["failInfo"], "badMessageCheck", exclusive=True))
 
     def test_issue_cert_without_implicit_confirm(self):
         """

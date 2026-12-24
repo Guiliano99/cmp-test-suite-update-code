@@ -138,12 +138,30 @@ class TestValidateSenderKID(unittest.TestCase):
         """
         common_name = "C=DE,ST=Bavaria,L=Munich,CN=Joe Mustermann"
         sender = prepare_general_name("directoryName", name_str=common_name)
-        pki_message = build_pkimessage(sender_kid=b"CN=Joe Mustermann", sender=sender)
+        pki_message = build_pkimessage(sender_kid=b"Joe Mustermann", sender=sender)
         protected_msg = protect_pkimessage(
             pki_message=pki_message, protection="password_based_mac", password="PASSWORD", exclude_certs=False
         )
         protected_msg = de_and_encode_pkimessage(protected_msg)
         validate_senderkid_for_cmp_protection(pki_message=protected_msg, allow_mac_failure=False)
+
+    def test_check_mac_protected_senderKID_with_cn_prefix(self):
+        """
+        GIVEN a PKIMessage protected with MAC-based protection, whose senderKID is the commonName of the sender
+        with the "CN=" prefix.
+        WHEN validate_senderkid_for_cmp_protection is called,
+        THEN a BadMessageCheck should be raised, or only a warning logged if `allow_mac_failure=True`.
+        """
+        sender = prepare_general_name("directoryName", name_str="C=DE,CN=Joe Mustermann")
+        pki_message = build_pkimessage(sender_kid=b"CN=Joe Mustermann", sender=sender)
+        protected_msg = protect_pkimessage(pki_message=pki_message, protection="pbmac1", password="PASSWORD")
+        protected_msg = de_and_encode_pkimessage(protected_msg)
+
+        with self.assertRaises(BadMessageCheck):
+            validate_senderkid_for_cmp_protection(pki_message=protected_msg, allow_mac_failure=False)
+
+        with self.assertLogs(level="WARNING"):
+            validate_senderkid_for_cmp_protection(pki_message=protected_msg, allow_mac_failure=True)
 
     def test_check_mac_protected_invalid_senderKID_and_sender(self):
         """
