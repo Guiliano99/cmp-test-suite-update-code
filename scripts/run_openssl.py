@@ -51,7 +51,7 @@ def run_cmp_ir(
     reqout: str = "req-ir.pkimessage.der",
     cn: str = "Hans the Tester",
     server: str = "http://localhost:5000/issuing",
-    sender_kid: str = "CN=Hans the Tester",
+    sender_kid: str = "Hans the Tester",
     secret: str = "pass:SiemensIT",
     implicit_confirm: bool = True,
 ) -> None:
@@ -63,7 +63,7 @@ def run_cmp_ir(
     :param reqout: The output file for the request. Defaults to `req-ir.pkimessage.der`.
     :param cn: The common name for the certificate. Defaults to `Hans the Tester`.
     :param server: The CMP server URL. Defaults to `http://localhost:5000/issuing`.
-    :param sender_kid: The sender key identifier. Defaults to `CN=Hans the Tester`.
+    :param sender_kid: The sender key identifier. Defaults to `Hans the Tester`.
     :param secret: The pre-shared-secret for the CMP server. Defaults to `pass:SiemensIT`.
     :param implicit_confirm: Whether to use implicit confirmation. Defaults to `True`.
     """

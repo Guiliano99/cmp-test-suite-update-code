@@ -114,7 +114,7 @@ def _prepare_octet_string_field(value: bytes, tag_number: int) -> univ.OctetStri
 def _prepare_sender_kid(
     sender_kid: Optional[Union[str, bytes]],
     sender: Union[str, rfc9480.GeneralName],
-    default: bytes = b"CN=CloudCA-Integration-Test-User",
+    default: bytes = b"CloudCA-Integration-Test-User",
 ) -> univ.OctetString:
     """Prepare the sender KID based on the sender's name.
 
@@ -201,7 +201,7 @@ def prepare_pki_message(
     :param implicit_confirm: If True, adds implicit confirmation to the generalInfo field. Defaults to False.
     :param recip_kid: Key identifier for the recipient. Defaults to "CN=CloudPKI-Integration-Test".
     :param sender_kid: Key identifier for the sender. Automatically inferred based on the sender name
-                       if a common name exists inside or defaults to "CN=CloudCA-Integration-Test-User".
+                       if a common name exists inside or defaults to "CloudCA-Integration-Test-User".
                        Should be omitted if signature-based protection is used.
     :param message_time: The time the message was created. Defaults to the current UTC time if not provided.
     :param pvno: The protocol version number. Defaults to `2`.
@@ -246,7 +246,7 @@ def prepare_pki_message(
 
     if "senderKID" not in to_exclude:
         # Changes the value for MAC-based protection automatically, if the sender is a string.
-        pki_header["senderKID"] = _prepare_sender_kid(sender_kid, sender, default=b"CN=CloudCA-Integration-Test-User")
+        pki_header["senderKID"] = _prepare_sender_kid(sender_kid, sender, default=b"CloudCA-Integration-Test-User")
 
     if "recipKID" not in to_exclude:
         pki_header["recipKID"] = _prepare_octet_string_field(recip_kid or b"CN=CloudPKI-Integration-Test", 3)

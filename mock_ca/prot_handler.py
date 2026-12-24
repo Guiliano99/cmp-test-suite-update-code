@@ -150,7 +150,7 @@ class ProtectionHandler:
     def patch_for_mac(self, response: PKIMessageTMP) -> PKIMessageTMP:
         """Patch a PKIMessage for MAC protection, by modifying the sender and senderKid fields."""
         response = patch_sender(response, sender_name=self.sender)
-        response = patch_senderkid(response, self.sender.encode("utf-8"))
+        response = patch_senderkid(response, for_mac=True)
         return response
 
     def get_details(self) -> dict:

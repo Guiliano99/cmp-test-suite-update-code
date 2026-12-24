@@ -157,6 +157,9 @@ class TestCMPKEMBasedMAC(unittest.TestCase):
             "accepted",
             f"Unexpected PKI status: {pki_status_info.prettyPrint()}",
         )
+        self.assertEqual(response["header"]["protectionAlg"]["algorithm"], id_KemBasedMac)
+        # RFC 9483 Section 3.1: the senderKID is the commonName of the sender.
+        self.assertEqual(response["header"]["senderKID"].asOctets(), b"Mock CA")
 
     def test_invalid_kem_based_mac_protection(self):
         """

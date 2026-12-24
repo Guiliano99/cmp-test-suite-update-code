@@ -108,7 +108,6 @@ def build_example_rsa_mac_request(sender_cm: str = "CN=Hans The Tester") -> Tupl
     pki_message = cmputils.build_ir_from_key(
         key,
         sender=sender_cm,
-        sender_kid=sender_cm.encode("utf-8"),
         for_mac=True,
         implicit_confirm=True,
     )
@@ -196,7 +195,6 @@ def build_kem_cert_request(
         key,
         common_name="CN=Hans The Tester",
         sender="CN=Hans The Tester",
-        sender_kid=b"CN=Hans The Tester",
         for_mac=True,
     )
 
@@ -218,7 +216,6 @@ def build_kem_cert_request(
         cert=kem_cert,
         for_mac=True,
         sender="CN=Hans The Tester",
-        sender_kid=b"CN=Hans The Tester",
     )
     protected_cert = protectionutils.protect_pkimessage(
         cert_conf,

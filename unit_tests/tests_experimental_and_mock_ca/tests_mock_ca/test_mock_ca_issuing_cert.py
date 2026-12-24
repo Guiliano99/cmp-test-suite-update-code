@@ -19,7 +19,8 @@ from resources.cmputils import (
 )
 from resources.keyutils import generate_key
 from resources.protectionutils import protect_pkimessage
-from resources.utils import display_pki_status_info
+from resources.suiteenums import ProtectedType
+from resources.utils import display_pki_status_info, get_openssl_name_notation
 from unit_tests.utils_for_test import load_ca_cert_and_key, try_encode_pyasn1
 
 
@@ -50,6 +51,22 @@ class TestMockCAIssuing(unittest.TestCase):
         self.assertEqual(str(status["status"]), "accepted", status.prettyPrint())
         result = find_oid_in_general_info(response, str(rfc9480.id_it_implicitConfirm))
         self.assertTrue(result)
+
+    def test_mac_protected_response_has_common_name_as_senderkid(self):
+        """
+        GIVEN a MAC-protected certificate request.
+        WHEN the Mock CA processes the request.
+        THEN the senderKID of the MAC-protected response is the commonName of the sender, without the "CN=" prefix.
+        """
+        ir = build_ir_from_key(
+            generate_key("ecc"), common_name="CN=Hans the Tester", sender="CN=Hans the Tester", for_mac=True
+        )
+        prot_ir = protect_pkimessage(ir, "pbmac1", password="SiemensIT")
+        response = self.ca_handler.process_normal_request(parse_pkimessage(try_encode_pyasn1(prot_ir)))
+        self.assertEqual(response["body"].getName(), "ip", response["body"].prettyPrint())
+        self.assertEqual(ProtectedType.get_protection_type(response), ProtectedType.MAC)
+        self.assertEqual(get_openssl_name_notation(response["header"]["sender"]["directoryName"]), "CN=Mock CA")
+        self.assertEqual(response["header"]["senderKID"].asOctets(), b"Mock CA")
 
     def test_issue_cert_without_implicit_confirm(self):
         """
