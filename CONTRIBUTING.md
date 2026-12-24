@@ -184,6 +184,6 @@ of creating a new one.
 | ca-certs           | Description not provided.                                                                          |
 | get_cert_template  | Description not provided.                                                                          |
 | get_root_ca_cert_update| Description not provided.                                                                          |
-| rfc6712           | Reference to RFC 6712, which defines rules for CMP over HTTP.                                      |
+| rfc9811           | Reference to RFC 9811, which defines rules for CMP over HTTP.                                      |
 | rfc9483-header    | Header information specific to the RFC 9483 protocol.                                              |
 | rfc9483-validation| Validation processes and checks as defined by RFC 9483.                                            |

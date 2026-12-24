@@ -30,16 +30,15 @@ ${NOT_AUTHORIZED_SENDER_KEY}    ${None}
 
 *** Test Cases ***
 CA Must Reject Malformed Request
-    [Documentation]    When we send an invalid PKIMessage to the CA, it must respond with a 400 status code to indicate
-    ...    a client-side error in the supplied input data. Ref: RFC 6712 "3.3. General Form", "All applicable
-    ...    "Client Error 4xx" or "Server Error 5xx" status codes MAY be used to inform the client
-    ...    about errors."
-    [Tags]    negative    rfc6712    robot:skip-on-failure    status    minimal
+    [Documentation]    When we send an invalid PKIMessage to the CA, we expect a 4xx status code to indicate a
+    ...    client-side error in the supplied input data. Any 4xx is accepted, because RFC 9811
+    ...    Section 3.1 does not mandate a specific one: "All applicable Client Error 4xx or Server
+    ...    Error 5xx status codes MAY be used to inform the client about errors."
+    [Tags]    negative    rfc9811    robot:skip-on-failure    status    minimal
     ${response}=    Exchange Data With CA    this dummy input is not a valid PKIMessage
-    Should Be Equal
-    ...    ${response.status_code}
-    ...    ${400}
-    ...    We expected status code 400, but got ${response.status_code}
+    Should Be True
+    ...    400 <= ${response.status_code} < 500
+    ...    We expected a 4xx status code, but got ${response.status_code}
 
 CA MUST Reject Requests That Feature Unknown Signature Algorithms
     [Documentation]    According to RFC 9483 Section 3, a PKIMessage protected by an unrecognized or unsupported
