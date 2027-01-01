@@ -24,12 +24,10 @@ from pyasn1.type import constraint, tag, univ
 from pyasn1.type.base import Asn1Item
 from pyasn1_alt_modules import (
     rfc4210,
-    rfc5280,
     rfc5480,
     rfc5990,
     rfc6664,
     rfc8017,
-    rfc9044,
     rfc9480,
     rfc9481,
     rfc9629,
@@ -37,21 +35,20 @@ from pyasn1_alt_modules import (
 from robot.api.deco import keyword, not_keyword
 
 from pq_logic.keys.composite_sig import CompositeSigPrivateKey
-from resources import convertutils, oid_mapping
+from resources import oid_mapping
 from resources.asn1_structures import KemBMParameterAsn1
 from resources.convertutils import str_to_bytes
 from resources.cryptoutils_bridge import (
     hash_name_to_instance,
+    prepare_mac_alg_id,
     prepare_pbkdf2_alg_id,
     prepare_sha_alg_id,
     sha_alg_name_to_oid,
 )
 from resources.oidutils import (
-    AES_GMAC_NAME_2_OID,
     ALL_KNOWN_NAMES_2_OID,
     CURVE_NAMES_TO_INSTANCES,
     HKDF_NAME_2_OID,
-    HMAC_NAME_2_OID,
     KEY_WRAP_NAME_2_OID,
     RSASSA_PSS_OID_2_NAME,
     SYMMETRIC_ENCR_ALG_NAME_2_OID,
@@ -294,87 +291,6 @@ def prepare_symmetric_encr_alg_id(
 
 
 @not_keyword
-def prepare_hmac_alg_id(
-    hash_alg: str,
-    add_params_rand_val: bool = False,
-) -> rfc9480.AlgorithmIdentifier:
-    """Prepare an `AlgorithmIdentifier` for the specified HMAC hash algorithm.
-
-    :param hash_alg: The name of the hash algorithm to be used with HMAC (e.g., 'sha256', 'sha384', 'sha512').
-    :param add_params_rand_val: If True, adds a random value to the `parameters` field. Defaults to `False`.
-    (**MUST** be absent)
-    :return: An `AlgorithmIdentifier` object for the given HMAC hash algorithm.
-    :raises ValueError: If the provided `hash_alg` is invalid.
-    """
-    hmac_alg_oid = HMAC_NAME_2_OID.get(f"hmac-{hash_alg.lower()}")
-    if hmac_alg_oid is None:
-        raise ValueError(f"Hash name is not supported: {hash_alg}")
-    return prepare_alg_id(str(hmac_alg_oid), fill_random_params=add_params_rand_val)
-
-
-@not_keyword
-def prepare_password_based_mac_parameters(
-    salt: Optional[bytes] = None, iterations=1000, hash_alg="sha256"
-) -> rfc9480.PBMParameter:
-    """Prepare `rfc8018.PBMParameter` structure for password-based MAC protection in PKIMessage.
-
-    :param salt: Optional salt to use for the password-based MAC protection.
-                 If not provided, generates 16 random bytes.
-    :param iterations: Number of iterations of the OWF (hashing) to perform.
-    :param hash_alg: Name of hashing algorithm to use, "sha256" by default.
-    :return: The populated `rfc9480.PBMParameter` structure.
-    """
-    salt = salt or os.urandom(16)
-
-    pbm_parameter = rfc9480.PBMParameter()
-    pbm_parameter["salt"] = univ.OctetString(salt).subtype(subtypeSpec=constraint.ValueSizeConstraint(0, 128))
-    pbm_parameter["iterationCount"] = iterations
-
-    pbm_parameter["owf"] = prepare_sha_alg_id(hash_alg)
-    pbm_parameter["mac"] = prepare_hmac_alg_id(hash_alg)
-
-    return pbm_parameter
-
-
-@not_keyword
-def prepare_kmac_alg_id(hash_alg: str) -> rfc9480.AlgorithmIdentifier:
-    """Prepare an `AlgorithmIdentifier` for the specified KMAC hash algorithm.
-
-    :param hash_alg: The name of the hash algorithm to be used with KMAC (either 'shake128' or 'shake256').
-    :return: An `AlgorithmIdentifier` object for the given KMAC hash algorithm.
-    :raises ValueError: If the provided `hash_alg` is invalid.
-    """
-    if hash_alg == "shake128":
-        oid = rfc9481.id_KMACWithSHAKE128
-    elif hash_alg == "shake256":
-        oid = rfc9481.id_KMACWithSHAKE256
-    else:
-        raise ValueError("KMAC can only be used with 'shake128' or 'shake256'")
-
-    return prepare_alg_id(str(oid))
-
-
-@not_keyword
-def prepare_aes_gmac_prot_alg_id(
-    protection_type: str, nonce: Optional[Union[str, bytes]] = None
-) -> rfc9480.AlgorithmIdentifier:
-    """Prepare the `AlgorithmIdentifier` for AES-GMAC-based message protection in a PKIMessage.
-
-    :param protection_type: A string representing the protection algorithm type (e.g., "aes-gmac").
-    :param nonce: An optional nonce value used for AES-GMAC. It can either be:
-                  - A string starting with '0x' for hexadecimal values,
-                  - A UTF-8 string, or
-                  - If not provided, a random 12-byte nonce is generated.
-    :return: The prepared `AlgorithmIdentifier` with the AES-GMAC OID and parameters.
-    """
-    nonce_bytes = convertutils.str_to_bytes(nonce or os.urandom(12))
-    gcm_params = rfc9044.GCMParameters()
-    gcm_params["nonce"] = univ.OctetString(nonce_bytes)
-    oid = AES_GMAC_NAME_2_OID[protection_type]
-    return prepare_alg_id(str(oid), value=gcm_params)
-
-
-@not_keyword
 def prepare_dh_based_mac_params(
     hash_alg: str = "sha1", mac_alg: str = "hmac", nonce: Optional[Union[bytes, str]] = None
 ) -> rfc4210.DHBMParameter:
@@ -395,17 +311,15 @@ def prepare_dh_based_mac_params(
     param = rfc9480.DHBMParameter()
     param["owf"] = prepare_sha_alg_id(hash_alg)
     if mac_alg == "hmac":
-        param["mac"] = prepare_hmac_alg_id(hash_alg)
+        param["mac"] = prepare_mac_alg_id("hmac", hash_alg=hash_alg)
     elif mac_alg.startswith("hmac"):
-        param["mac"] = prepare_hmac_alg_id(mac_alg.split("-")[1])
+        param["mac"] = prepare_mac_alg_id("hmac", hash_alg=mac_alg.split("-")[1])
     elif mac_alg.startswith("aes"):
-        param["mac"] = prepare_aes_gmac_prot_alg_id(mac_alg, nonce=nonce)
-
+        param["mac"] = prepare_mac_alg_id(mac_alg, salt=str_to_bytes(nonce) if nonce else None)
     elif mac_alg == "kmac":
-        hash_alg = "shake256"
-        param["mac"] = prepare_kmac_alg_id(hash_alg)
+        param["mac"] = prepare_mac_alg_id("kmac", hash_alg="shake256")
     elif mac_alg.startswith("kmac"):
-        param["mac"] = prepare_kmac_alg_id(mac_alg.split("-")[1])
+        param["mac"] = prepare_mac_alg_id("kmac", hash_alg=mac_alg.split("-")[1])
     else:
         raise ValueError(f"Unsupported MAC algorithm for DHBasedMAC: {mac_alg}")
 
@@ -459,7 +373,6 @@ def _prepare_kem_based_mac_params(
     :return: The populated `KemBMParameter` object.
     """
     param = KemBMParameterAsn1()
-    mac_alg_id = rfc5280.AlgorithmIdentifier()
 
     if kdf == "pbkdf2":
         kdf_alg_id = prepare_pbkdf2_alg_id(
@@ -467,8 +380,6 @@ def _prepare_kem_based_mac_params(
         )
     else:
         kdf_alg_id = prepare_kdf_alg_id(kdf_name=f"{kdf}", hash_alg=hash_alg)
-
-    mac_alg_id["algorithm"] = prepare_hmac_alg_id(hash_alg)["algorithm"]
 
     param["kdf"] = kdf_alg_id
 
@@ -479,7 +390,7 @@ def _prepare_kem_based_mac_params(
         )
 
     param["len"] = univ.Integer(length).subtype(subtypeSpec=constraint.ValueRangeConstraint(1, float("inf")))
-    param["mac"] = mac_alg_id
+    param["mac"] = prepare_mac_alg_id("hmac", hash_alg=hash_alg)
     return param
 
 

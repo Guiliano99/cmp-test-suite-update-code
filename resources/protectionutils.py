@@ -26,7 +26,6 @@ from pyasn1_alt_modules import (
     rfc5990,
     rfc8017,
     rfc8018,
-    rfc9044,
     rfc9480,
     rfc9481,
 )
@@ -72,12 +71,13 @@ from resources.convertutils import (
 )
 from resources.cryptoutils_bridge import (
     compute_hash,
+    compute_hkdf,
+    compute_mac_with_alg_id,
     compute_pbkdf2_from_parameter,
-    compute_pbmac1,
     get_hash_from_alg_id,
     get_password_salt,
     hash_name_to_instance,
-    prepare_pbmac1_parameters,
+    prepare_mac_alg_id,
     same_mac_alg,
     validate_hash_alg_id,
 )
@@ -115,7 +115,6 @@ from resources.oidutils import (
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
     SHA_OID_2_NAME,
-    SUPPORTED_MAC_OID_2_NAME,
     SYMMETRIC_PROT_ALGO,
     TRAD_SIG_OID_2_NAME,
     id_ce_altSignatureAlgorithm,
@@ -159,40 +158,6 @@ def _compare_alg_id(
         return False
 
     if alg_id2["parameters"].isValue:
-        return False
-
-    return True
-
-
-def _compare_pbm_parameters(
-    param1: rfc9480.PBMParameter, param2: bytes, same_salt: bool = False, allow_null: bool = True
-) -> bool:
-    """Compare the sent and received `rfc9480.PBMParameter` structure.
-
-    :param param1: Our sent `PBMParameter` structure to compare.
-    :param param2: The second `PBMParameter` structure as a byte sequence extracted from the
-        `parameters` field of the `protectionAlg`.
-    :param allow_null: If True, allows `parameters` fields in `owf` and `mac` to be either unset
-        or set to NULL in `param2`.
-    :param same_salt: Require exact salt matches if True; otherwise salts may differ.
-    :return: True if all components match; False otherwise.
-    """
-    try:
-        param2, _ = decoder.decode(param2, asn1Spec=rfc9480.PBMParameter())
-    except pyasn1.error.PyAsn1Error:
-        logging.info("Could not decode `PBMParameter` structure.")
-        return False
-
-    if same_salt and param1["salt"].asOctets() != param2["salt"].asOctets():  # type: ignore
-        return False
-
-    if int(param1["iterationCount"]) != int(param2["iterationCount"]):  # type: ignore
-        return False
-
-    if not _compare_alg_id(param1["owf"], param2["owf"], allow_null):  # type: ignore
-        return False
-
-    if not _compare_alg_id(param1["mac"], param2["mac"], allow_null):  # type: ignore
         return False
 
     return True
@@ -266,22 +231,31 @@ def add_cert_to_pkimessage_used_by_protection(
             ) from err
 
 
-def _check_lwcmp_pbmac1(alg_id: rfc9480.AlgorithmIdentifier) -> None:
-    """Check that PBMAC1 uses one SHA-2 hash for the `prf` and the `mac`.
+def _check_lwcmp_mac(alg_id: rfc9480.AlgorithmIdentifier) -> None:
+    """Check that PBMAC1 or PasswordBasedMac uses one SHA-2 hash for the key derivation and the HMAC.
 
-    :param alg_id: The PBMAC1 `AlgorithmIdentifier`.
+    :param alg_id: The `AlgorithmIdentifier` of the MAC, other algorithms are not checked.
+    :raises BadAlg: If the MAC is not HMAC with SHA-2.
     :raises LwCMPViolation: If the hash algorithms are different.
-    :raises BadAlg: If the hash algorithm is not SHA-2.
     """
-    params = decoder.decode(encoder.encode(alg_id["parameters"]), rfc8018.PBMAC1_params())[0]
-    kdf_params = decoder.decode(params["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params())[0]
-    mac, prf = params["messageAuthScheme"]["algorithm"], kdf_params["prf"]["algorithm"]
-    if mac not in HMAC_SHA_OID_2_NAME:
-        raise BadAlg("The `PBMAC1Parameters` must use SHA-2 (`enforce_lwcmp` is True).")
-    if mac != prf:
+    if alg_id["algorithm"] == rfc8018.id_PBMAC1:
+        params = decoder.decode(encoder.encode(alg_id["parameters"]), rfc8018.PBMAC1_params())[0]
+        kdf_params = decoder.decode(params["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params())[0]
+        name, mac_oid = "PBMAC1_params", params["messageAuthScheme"]["algorithm"]
+        kdf_hmac = may_return_oid_to_name(kdf_params["prf"]["algorithm"])
+    elif alg_id["algorithm"] == rfc4210.id_PasswordBasedMac:
+        params = decoder.decode(encoder.encode(alg_id["parameters"]), rfc9480.PBMParameter())[0]
+        name, mac_oid = "PBMParameter", params["mac"]["algorithm"]
+        kdf_hmac = f"hmac-{validate_hash_alg_id(params['owf'])}"
+    else:
+        return
+
+    if mac_oid not in HMAC_SHA_OID_2_NAME:
+        raise BadAlg(f"The `{name}` must use HMAC with SHA-2 (`enforce_lwcmp` is True).")
+    if HMAC_SHA_OID_2_NAME[mac_oid] != kdf_hmac:
         raise LwCMPViolation(
-            "The `owf` and `mac` fields in `PBMAC1Parameters` must be the same hash algorithm."
-            f"MAC: {may_return_oid_to_name(mac)}, PBKDF2: {may_return_oid_to_name(prf)}"
+            f"The key derivation and the MAC in `{name}` must use the same hash algorithm. "
+            f"Got: {kdf_hmac} and {HMAC_SHA_OID_2_NAME[mac_oid]}."
         )
 
 
@@ -359,22 +333,15 @@ def compute_dh_based_mac_from_alg_id(
     mac_alg_oid = params["mac"]["algorithm"]
 
     if mac_alg_oid in HMAC_OID_2_NAME:
-        mac_alg = HMAC_OID_2_NAME[mac_alg_oid].split("-")[1]
-        mac = cryptoutils.compute_hmac(key=derived_key, data=data, hash_alg=mac_alg)
+        mac = compute_mac_with_alg_id(params["mac"], key=derived_key, data=data)
     elif mac_alg_oid in AES_GMAC_OID_2_NAME:
         length = _get_aes_length(AES_GMAC_OID_2_NAME[mac_alg_oid])
         derived_key = dh_based_mac_derive_key(basekey=shared_secret, desired_length=length, owf=owf)
-        if not isinstance(params["mac"]["parameters"], rfc9044.GCMParameters):
-            gmac_params, rest = decoder.decode(params["mac"]["parameters"], rfc9044.GCMParameters())
-        else:
-            gmac_params = params["mac"]["parameters"]
-
-        nonce = gmac_params["nonce"].asOctets()
-        mac = cryptoutils.compute_gmac(data=data, key=derived_key, iv=nonce)
+        mac = compute_mac_with_alg_id(params["mac"], key=derived_key, data=data)
 
     elif mac_alg_oid in KMAC_OID_2_NAME:
         derived_key = dh_based_mac_derive_key(basekey=shared_secret, desired_length=32, owf=owf)
-        mac = cryptoutils.compute_kmac_from_alg_id(alg_id=params["mac"], data=data, key=derived_key)
+        mac = compute_mac_with_alg_id(params["mac"], key=derived_key, data=data)
     else:
         raise BadAlg(f"Unsupported MAC algorithm for DHBasedMAC: {may_return_oid_to_name(mac_alg_oid)}")
 
@@ -409,123 +376,32 @@ def compute_mac_from_alg_id(key: bytes, alg_id: rfc9480.AlgorithmIdentifier, dat
     :param data: The data to authenticate.
     :return: The computed MAC value.
     """
-    protection_type_oid = alg_id["algorithm"]
-    prot_params = alg_id["parameters"]
-
-    if protection_type_oid in HMAC_OID_2_NAME:
-        hash_alg = HMAC_OID_2_NAME[protection_type_oid].split("-")[1]
-        return cryptoutils.compute_hmac(data=data, key=key, hash_alg=hash_alg)
-
-    if protection_type_oid in KMAC_OID_2_NAME:
-        return cryptoutils.compute_kmac_from_alg_id(alg_id=alg_id, data=data, key=key)
-
-    if protection_type_oid == rfc8018.id_PBMAC1:
-        return compute_pbmac1(alg_id, password=key, data=data)
-
-    if protection_type_oid == rfc4210.id_PasswordBasedMac:
-        if not isinstance(prot_params, rfc9480.PBMParameter):
-            prot_params, rest = decoder.decode(prot_params, rfc9480.PBMParameter())
-            if rest != b"":
-                raise BadAsn1Data("PBMParameter`")
-
-        salt = prot_params["salt"].asOctets()
-        iterations = int(prot_params["iterationCount"])
-        hash_alg = HMAC_OID_2_NAME[prot_params["mac"]["algorithm"]].split("-")[1]
-        return cryptoutils.compute_password_based_mac(
-            data=data, key=key, iterations=iterations, salt=salt, hash_alg=hash_alg
-        )
-
-    if protection_type_oid in AES_GMAC_OID_2_NAME:
-        nonce = prot_params["nonce"].asOctets()
-        return cryptoutils.compute_gmac(data=data, key=key, iv=nonce)
-
-    if protection_type_oid == rfc9480.id_DHBasedMac:
+    if alg_id["algorithm"] == rfc9480.id_DHBasedMac:
         return compute_dh_based_mac_from_alg_id(shared_secret=key, alg_id=alg_id, data=data)
 
-    raise BadAlg(f"Unsupported Symmetric MAC Protection: {may_return_oid_to_name(protection_type_oid)}")
+    mac = compute_mac_with_alg_id(alg_id, key=key, data=data)
+    logging.info("Computed %s: %s", may_return_oid_to_name(alg_id["algorithm"]), mac.hex())
+    return mac
 
 
 def _compute_symmetric_protection(
     pki_message: PKIMessageTMP,
     password: bytes,
-    unsafe_decoding: bool = False,
     enforce_lwcmp: bool = False,
 ) -> bytes:
     """Compute the `PKIMessageTMP` protection.
 
     :param pki_message: `PKIMessageTMP` object to protect.
     :param password: A symmetric password to protect the message.
-    :param unsafe_decoding: If True, allows extra data (rest) after decoding structures. Defaults to False.
     :param enforce_lwcmp: If True, enforces that the hash algorithm is the same, throughout the algorithm.
     Defaults to `False`.
     :return: The computed protection value.
     """
-    encoded = prepare_protected_part(pki_message)
-
     alg_id = pki_message["header"]["protectionAlg"]
-    protection_type_oid = alg_id["algorithm"]
-    prot_params = alg_id["parameters"]
-
-    if protection_type_oid in HMAC_OID_2_NAME:
-        mac_hash_alg = SUPPORTED_MAC_OID_2_NAME[protection_type_oid].split("-")[1]
-        return cryptoutils.compute_hmac(data=encoded, key=password, hash_alg=mac_hash_alg)
-
-    if protection_type_oid in KMAC_OID_2_NAME:
-        return cryptoutils.compute_kmac_from_alg_id(alg_id=alg_id, data=encoded, key=password)
-
-    if protection_type_oid == rfc8018.id_PBMAC1:
-        mac = compute_pbmac1(alg_id, password=password, data=encoded)
-        if enforce_lwcmp:
-            _check_lwcmp_pbmac1(alg_id)
-        return mac
-
-    if protection_type_oid == rfc4210.id_PasswordBasedMac:
-        if not isinstance(prot_params, rfc9480.PBMParameter):
-            prot_params, rest = decoder.decode(prot_params, rfc9480.PBMParameter())
-            if rest != b"" and not unsafe_decoding:
-                raise BadAsn1Data("PBMParameter")
-
-        salt = prot_params["salt"].asOctets()
-        iterations = int(prot_params["iterationCount"])
-
-        hash_alg_owf = validate_hash_alg_id(prot_params["owf"])
-        if prot_params["mac"]["algorithm"] not in HMAC_OID_2_NAME:
-            raise BadAlg(
-                "The `PBMParameter` must use HMAC. Other MAC algorithms are not supported. "
-                f"Got: {may_return_oid_to_name(prot_params['mac']['algorithm'])}"
-            )
-
-        mac_hash_alg = HMAC_OID_2_NAME[prot_params["mac"]["algorithm"]].split("-")[1]
-
-        if mac_hash_alg != hash_alg_owf and enforce_lwcmp:
-            raise LwCMPViolation(
-                f"The hash algorithm in `owf` and `mac` must be the same. Got {hash_alg_owf} and {mac_hash_alg}."
-            )
-        if enforce_lwcmp and prot_params["mac"]["algorithm"] not in HMAC_SHA_OID_2_NAME:
-            raise BadAlg("The `PBMAC1Parameters` must use SHA-2 (`enforce_lwcmp` is True).")
-
-        return cryptoutils.compute_password_based_mac(
-            data=encoded,
-            key=password,
-            iterations=iterations,
-            salt=salt,
-            hash_alg=hash_alg_owf,
-            mac_hash_alg=mac_hash_alg,
-        )
-
-    if protection_type_oid in AES_GMAC_OID_2_NAME:
-        if not isinstance(prot_params, rfc9044.GCMParameters):
-            prot_params, rest = decoder.decode(prot_params, rfc9044.GCMParameters())
-            if rest != b"" and not unsafe_decoding:
-                raise BadAsn1Data("GCMParameters")
-
-        nonce = prot_params["nonce"].asOctets()
-        return cryptoutils.compute_gmac(data=encoded, key=password, iv=nonce)
-
-    if protection_type_oid == rfc9480.id_DHBasedMac:
-        return compute_dh_based_mac_from_alg_id(shared_secret=password, alg_id=alg_id, data=encoded)
-
-    raise BadAlg(f"Unsupported Symmetric MAC Protection: {may_return_oid_to_name(protection_type_oid)}")
+    mac = compute_mac_from_alg_id(key=password, alg_id=alg_id, data=prepare_protected_part(pki_message))
+    if enforce_lwcmp:
+        _check_lwcmp_mac(alg_id)
+    return mac
 
 
 @not_keyword
@@ -648,50 +524,44 @@ def _prepare_signature_prot_alg_id(
 
 
 def _prepare_mac_alg_id(protection: str, **params) -> rfc9480.AlgorithmIdentifier:
-    """Prepare the `AlgorithmIdentifier` for the protection of the PKIMessage.
+    """Prepare the `AlgorithmIdentifier` for the MAC-based protection of the PKIMessage.
 
     :param protection: The protection algorithm to use.
     :param params: Parameters to set for the protection algorithm.
     :return: The prepared `AlgorithmIdentifier` for the protection algorithm (untagged).
+    :raises ValueError: If the protection is not supported, or is no MAC.
     """
     protection_type = ProtectionAlgorithm.get(protection)
-    prot_alg_id = rfc9480.AlgorithmIdentifier()
+    salt = params.get("salt")
+    salt = None if salt is None else convertutils.str_to_bytes(salt)
+
     if protection_type == ProtectionAlgorithm.HMAC:
-        prot_alg_id = prepare_alg_ids.prepare_hmac_alg_id(params.get("hash_alg", "sha256"))
+        return prepare_mac_alg_id("hmac", hash_alg=params.get("hash_alg", "sha256"))
 
-    elif protection_type == ProtectionAlgorithm.KMAC:
-        prot_alg_id = prepare_alg_ids.prepare_kmac_alg_id(params.get("hash_alg", "shake128"))
+    if protection_type == ProtectionAlgorithm.KMAC:
+        return prepare_mac_alg_id("kmac", hash_alg=params.get("hash_alg", "shake128"))
 
-    elif protection_type == ProtectionAlgorithm.PBMAC1:
-        prot_alg_id["algorithm"] = rfc8018.id_PBMAC1
-        salt = convertutils.str_to_bytes(params.get("salt") or os.urandom(16))
-        pbmac1_parameters = prepare_pbmac1_parameters(
+    if protection_type == ProtectionAlgorithm.PBMAC1:
+        return prepare_mac_alg_id(
+            "pbmac1",
             salt=salt,
             iterations=int(params.get("iterations", 262144)),
             length=int(params.get("length", 32)),
             hash_alg=params.get("hash_alg", "sha512"),
         )
-        prot_alg_id["parameters"] = pbmac1_parameters
 
-    elif protection_type == ProtectionAlgorithm.PASSWORD_BASED_MAC:
-        salt = convertutils.str_to_bytes(params.get("salt") or os.urandom(16))
-
-        prot_alg_id["algorithm"] = rfc4210.id_PasswordBasedMac
-        pbm_parameters = prepare_alg_ids.prepare_password_based_mac_parameters(
-            salt=salt, iterations=int(params.get("iterations", 1000)), hash_alg=params.get("hash_alg", "sha256")
+    if protection_type == ProtectionAlgorithm.PASSWORD_BASED_MAC:
+        return prepare_mac_alg_id(
+            "password_based_mac",
+            salt=salt,
+            iterations=int(params.get("iterations", 1000)),
+            hash_alg=params.get("hash_alg", "sha256"),
         )
-        prot_alg_id["parameters"] = pbm_parameters
 
-    elif protection_type == ProtectionAlgorithm.AES_GMAC:
-        salt = convertutils.str_to_bytes(params.get("salt", os.urandom(12)))
-        prot_alg_id = prepare_alg_ids.prepare_aes_gmac_prot_alg_id(
-            protection_type=protection,
-            nonce=salt,
-        )
-    else:
-        raise ValueError(f"Given protection type is not supported: {protection}.")
+    if protection_type == ProtectionAlgorithm.AES_GMAC:
+        return prepare_mac_alg_id(protection, salt=salt)
 
-    return prot_alg_id
+    raise ValueError(f"Given protection type is not supported: {protection}.")
 
 
 def _prepare_prot_alg_id(
@@ -707,39 +577,7 @@ def _prepare_prot_alg_id(
     prot_alg_id = rfc5280.AlgorithmIdentifier()
     protection_type = ProtectionAlgorithm.get(protection)
 
-    if protection_type == ProtectionAlgorithm.HMAC:
-        prot_alg_id = prepare_alg_ids.prepare_hmac_alg_id(params.get("hash_alg", "sha256"))
-
-    elif protection_type == ProtectionAlgorithm.KMAC:
-        prot_alg_id = prepare_alg_ids.prepare_kmac_alg_id(params.get("hash_alg", "shake128"))
-
-    elif protection_type == ProtectionAlgorithm.PBMAC1:
-        prot_alg_id["algorithm"] = rfc8018.id_PBMAC1
-        salt = convertutils.str_to_bytes(params.get("salt", os.urandom(16)))
-        pbmac1_parameters = prepare_pbmac1_parameters(
-            salt=salt,
-            iterations=int(params.get("iterations", 262144)),
-            length=int(params.get("length", 32)),
-            hash_alg=params.get("hash_alg", "sha512"),
-        )
-        prot_alg_id["parameters"] = pbmac1_parameters
-
-    elif protection_type == ProtectionAlgorithm.PASSWORD_BASED_MAC:
-        salt = convertutils.str_to_bytes(params.get("salt", os.urandom(16)))
-
-        prot_alg_id["algorithm"] = rfc4210.id_PasswordBasedMac
-        pbm_parameters = prepare_alg_ids.prepare_password_based_mac_parameters(
-            salt=salt, iterations=int(params.get("iterations", 1000)), hash_alg=params.get("hash_alg", "sha256")
-        )
-        prot_alg_id["parameters"] = pbm_parameters
-
-    elif protection_type == ProtectionAlgorithm.AES_GMAC:
-        salt = convertutils.str_to_bytes(params.get("salt", os.urandom(12)))
-        prot_alg_id = prepare_alg_ids.prepare_aes_gmac_prot_alg_id(
-            protection_type=protection,
-            nonce=salt,
-        )
-    elif protection_type == ProtectionAlgorithm.SIGNATURE:
+    if protection_type == ProtectionAlgorithm.SIGNATURE:
         if private_key is None:
             raise ValueError("private_key must be provided for PKIMessage signature protection.")
 
@@ -759,7 +597,7 @@ def _prepare_prot_alg_id(
         prot_alg_id = prepare_alg_ids.prepare_rsa_pss_alg_id(params.get("hash_alg", "sha256"))
 
     else:
-        raise ValueError(f"Unknown or unsupported PKIMessage protection: {protection} {protection_type}")
+        prot_alg_id = _prepare_mac_alg_id(protection, **params)
 
     return prot_alg_id.subtype(
         explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatConstructed, 1), cloneValueFlag=True
@@ -1360,17 +1198,8 @@ def _compare_mac_params(
         if der_data != second_param["parameters"].asOctets():
             raise ValueError("The parameters of the `protectionAlg` field are different.")
 
-    name = may_return_oid_to_name(first_param["algorithm"])
-    if name == "pbmac1":
+    if first_param["algorithm"] in (rfc8018.id_PBMAC1, rfc4210.id_PasswordBasedMac):
         if not same_mac_alg(first_param, second_param, same_salt=same_salt, allow_null=allow_null):
-            raise ValueError("The parameters of the `protectionAlg` field are different.")
-    elif name == "password_based_mac":
-        if not _compare_pbm_parameters(
-            first_param["parameters"],
-            second_param["parameters"].asOctets(),
-            same_salt=same_salt,
-            allow_null=allow_null,
-        ):
             raise ValueError("The parameters of the `protectionAlg` field are different.")
     else:
         if der_data != second_param["parameters"].asOctets():
@@ -1863,7 +1692,7 @@ def get_cmp_protection_salt(  # noqa D417 undocumented-param
 
     Raises:
     ------
-        - `BadAlg`: If the parameters of `PBMAC1` are invalid.
+        - `BadAlg`: If the parameters of the protection algorithm are invalid.
         - `SystemFailure`: If the salt is not of type `specified` for `PBMAC1`.
         - `NotImplementedError`: If the protection algorithm is neither `PBMAC1` nor `Password-Based-Mac`.
 
@@ -1872,17 +1701,8 @@ def get_cmp_protection_salt(  # noqa D417 undocumented-param
     | ${salt}= | Get CMP Protection Salt | ${pki_message} |
 
     """
-    if protection_alg["algorithm"] == rfc9481.id_PBMAC1:
+    if protection_alg["algorithm"] in (rfc9481.id_PBMAC1, rfc9481.id_PasswordBasedMac):
         return get_password_salt(protection_alg)
-
-    if protection_alg["algorithm"] == rfc9481.id_PasswordBasedMac:
-        if not isinstance(protection_alg["parameters"], rfc9480.PBMParameter):
-            prot_params, _ = decoder.decode(protection_alg["parameters"], rfc9480.PBMParameter())
-        else:
-            prot_params = protection_alg["parameters"]
-
-        salt = prot_params["salt"].asOctets()
-        return salt
 
     raise NotImplementedError("Only implemented for `PBMAC1` and `Password-Based-Mac`.")
 
@@ -1904,7 +1724,7 @@ def compute_kdf_from_alg_id(kdf_alg_id: rfc9480.AlgorithmIdentifier, ss: bytes, 
     """
     if kdf_alg_id["algorithm"] in HKDF_OID_2_NAME:
         hash_alg = HKDF_OID_2_NAME[kdf_alg_id["algorithm"]].split("-")[1]
-        return cryptoutils.compute_hkdf(hash_alg=hash_alg, length=length, key_material=ss, info=ukm)
+        return compute_hkdf(hash_alg=hash_alg, key_material=ss, length=length, info=ukm)
 
     if kdf_alg_id["algorithm"] in [rfc5990.id_kdf_kdf2, rfc5990.id_kdf_kdf3]:
         if not isinstance(kdf_alg_id["parameters"], rfc9480.AlgorithmIdentifier):
@@ -1970,15 +1790,10 @@ def compute_kem_based_mac_from_alg_id(
 
     logging.info("KEMBasedMac MAC-key: %s", mac_key.hex())
 
-    mac_alg_id = parameters["mac"]
-    mac_oid = mac_alg_id["algorithm"]
+    mac_oid = parameters["mac"]["algorithm"]
 
-    if mac_oid in HMAC_OID_2_NAME:
-        mac_alg = HMAC_OID_2_NAME[mac_oid].split("-")[1]
-        return cryptoutils.compute_hmac(key=mac_key, data=data, hash_alg=mac_alg)
-
-    if mac_oid in KMAC_OID_2_NAME:
-        return cryptoutils.compute_kmac_from_alg_id(key=mac_key, data=data, alg_id=mac_alg_id)
+    if mac_oid in HMAC_OID_2_NAME or mac_oid in KMAC_OID_2_NAME:
+        return compute_mac_with_alg_id(parameters["mac"], key=mac_key, data=data)
 
     raise ValueError(f"Unsupported MAC algorithm: {may_return_oid_to_name(mac_oid)}, for KEMBasedMac.")
 

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Hash algorithms, PBKDF2 and PBMAC1 of `cryptoutils-py`, with the exceptions of the test suite.
+"""Hash algorithms, MACs and key derivation of `cryptoutils-py`, with the exceptions of the test suite.
 
 Only the exceptions are translated here, the algorithms and the checks are in `cryptoutils-py`.
 """
@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Iterator, Optional, Union
 
 from cryptography.hazmat.primitives import hashes
-from cryptoutils_py import alg_ids, digestutils, mechanisms
+from cryptoutils_py import alg_ids, digestutils, mechanisms, primitives
 from cryptoutils_py import exceptions as cu_exceptions
 from keyutils_py.exceptions import BadAsn1Data as KeyUtilsBadAsn1Data
 from keyutils_py.oids import hash_name_to_instance as _hash_name_to_instance
@@ -108,17 +108,6 @@ def prepare_pbkdf2_alg_id(
         return alg_ids.prepare_pbkdf2_alg_id(salt, iterations, key_length, hash_alg.lower())
 
 
-def prepare_pbmac1_parameters(
-    salt: bytes, iterations: int, length: int = 32, hash_alg: str = "sha256"
-) -> rfc8018.PBMAC1_params:
-    """Prepare the `PBMAC1_params` with PBKDF2 and HMAC over the same hash algorithm.
-
-    :raises ValueError: If there is no HMAC with the hash algorithm.
-    """
-    with _value_error():
-        return alg_ids.prepare_pbmac1_parameters(salt, iterations, length, hash_alg.lower())
-
-
 def compute_pbkdf2_from_parameter(parameters: Union[univ.Any, rfc8018.PBKDF2_params], key: bytes) -> bytes:
     """Derive a key with the structure or the encoded `PBKDF2_params`, of the length that `keyLength` names.
 
@@ -140,15 +129,38 @@ def compute_pbkdf2_from_parameter(parameters: Union[univ.Any, rfc8018.PBKDF2_par
         return mechanisms.compute_kdf_with_alg_id(alg_id, key, int(parameters["keyLength"]))
 
 
-def compute_pbmac1(alg_id: rfc9480.AlgorithmIdentifier, password: bytes, data: bytes) -> bytes:
-    """Compute the PBMAC1 value with the `protectionAlg` of a PKIMessage.
+def compute_mac_with_alg_id(alg_id: rfc9480.AlgorithmIdentifier, key: bytes, data: bytes) -> bytes:
+    """Compute the MAC value that the `AlgorithmIdentifier` names: HMAC, KMAC, AES-GMAC, PBMAC1 or PasswordBasedMac.
 
-    :raises BadAlg: If the parameters are invalid, the KDF is not PBKDF2 or the MAC is no HMAC.
+    :param alg_id: The `AlgorithmIdentifier` of the MAC, with its parameters.
+    :param key: The MAC key, or the password for PBMAC1 and PasswordBasedMac.
+    :param data: The data to authenticate.
+    :raises BadAlg: If the algorithm is no MAC, or the parameters or the length of the key do not fit it.
     :raises BadAsn1Data: If the parameters cannot be decoded.
     :raises SystemFailure: If the salt of PBKDF2 is not `specified`.
     """
     with _suite_exceptions():
-        return mechanisms.compute_mac_with_alg_id(alg_id, password, data)
+        return mechanisms.compute_mac_with_alg_id(alg_id, key, data)
+
+
+def prepare_mac_alg_id(name: str, **options) -> rfc9480.AlgorithmIdentifier:
+    """Prepare the `AlgorithmIdentifier` of HMAC, KMAC, AES-GMAC, PBMAC1 or PasswordBasedMac.
+
+    :param name: The name of the MAC, e.g., `hmac` or `aes256_gmac`.
+    :param options: `hash_alg`, `salt`, `iterations` and `length`, as the MAC takes them.
+    :raises ValueError: If the MAC or its hash algorithm is not supported.
+    """
+    with _value_error():
+        return alg_ids.prepare_mac_alg_id(name, **options)
+
+
+def compute_hkdf(hash_alg: str, key_material: bytes, length: int, info: bytes = b"") -> bytes:
+    """Derive a key with HKDF, without a salt.
+
+    :raises ValueError: If the hash algorithm is not supported.
+    """
+    with _value_error():
+        return primitives.compute_hkdf(hash_alg, key_material, length, info)
 
 
 def get_password_salt(alg_id: rfc9480.AlgorithmIdentifier) -> bytes:

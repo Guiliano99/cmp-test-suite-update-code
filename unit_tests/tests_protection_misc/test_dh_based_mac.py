@@ -5,7 +5,8 @@
 import unittest
 
 from resources.cmputils import build_ir_from_key
-from resources.cryptoutils import compute_kmac
+from resources.cryptoutils_bridge import compute_mac_with_alg_id, prepare_mac_alg_id
+from resources.exceptions import BadAlg
 from resources.keyutils import load_private_key_from_file
 from resources.protectionutils import (
     compute_dh_based_mac_from_alg_id,
@@ -40,10 +41,12 @@ class TestDHBasedMAC(unittest.TestCase):
         WHEN the DHBasedMAC is computed using KMAC,
         THEN the basekey is extended and the DHBasedMAC is computed correctly.
         """
-        with self.assertRaises(ValueError):
+        with self.assertRaises(BadAlg):
             # to prove that the key needs to be extended.
             too_short_key = b"key"
-            compute_kmac(hash_alg="shake256", key=too_short_key, data=self.data)
+            compute_mac_with_alg_id(
+                prepare_mac_alg_id("kmac", hash_alg="shake256"), key=too_short_key, data=self.data
+            )
 
         alg_id = prepare_dh_based_mac_alg_id(hash_alg="sha1", mac_alg="kmac")
         compute_dh_based_mac_from_alg_id(data=self.data, shared_secret=self.dhmac_ss, alg_id=alg_id)

@@ -8,19 +8,17 @@
 Provided primitives are: key generation, signing data, computing hashes, generating Certificate Signing Requests (CSRs),
 signing CSRs, performing Diffie-Hellman (DH) key exchanges, and generating x509 certificates. The module leverages the
 `cryptography` library to support various cryptographic primitives including RSA,
-Elliptic Curve (EC), Ed25519, Ed448, DSA, and DH key types. Additionally, it offers functions for
-hash-based message authentication codes (HMAC), Galois Message Authentication Codes (GMAC),
-and password-based key derivation (PBKDF2).
+Elliptic Curve (EC), Ed25519, Ed448, DSA, and DH key types. The hash algorithms, MACs and password-based key derivation
+are in `resources.cryptoutils_bridge`.
 """
 
 import logging
 import math
-import os
 from typing import Optional, Tuple, Union
 
 from Crypto.PublicKey import RSA
 from Crypto.Signature import pss
-from cryptography.hazmat.primitives import hashes, hmac, serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives import padding as aes_padding
 from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, padding, rsa, x448, x25519
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey, EllipticCurvePublicKey
@@ -29,10 +27,9 @@ from cryptography.hazmat.primitives.asymmetric.x448 import X448PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc3565, rfc9480, rfc9481
+from pyasn1_alt_modules import rfc3565, rfc9480
 from pyasn1_alt_modules.rfc5084 import GCMParameters
 from robot.api.deco import not_keyword
 from tinyec import registry
@@ -46,7 +43,7 @@ from pq_logic.keys.composite_sig import CompositeSigPrivateKey, CompositeSigPubl
 from pq_logic.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from resources import convertutils, envdatautils, keyutils
 from resources.asn1_structures import KemCiphertextInfoAsn1
-from resources.cryptoutils_bridge import compute_hash, hash_name_to_instance
+from resources.cryptoutils_bridge import hash_name_to_instance
 from resources.data_objects import FixedSHAKE128, FixedSHAKE256
 from resources.exceptions import BadAlg, BadAsn1Data, InvalidKeyCombination
 from resources.oidutils import AES_CBC_OID_2_NAME, AES_GCM_OID_2_NAME, CURVE_2_COFACTORS, KM_KW_ALG
@@ -223,138 +220,6 @@ def _sign_data_rsa_pss_shake(
 
 
 @not_keyword
-def compute_hmac(data: bytes, key: bytes, hash_alg: str = "sha256") -> bytes:
-    """Compute HMAC for the given data using specified key.
-
-    :param data: The data to be hashed.
-    :param key: The key to use for the HMAC.
-    :param hash_alg: The hash algorithm name to use. Defaults to "sha256".
-    :return: The HMAC signature
-    """
-    hash_alg_instance = hash_name_to_instance(hash_alg)
-
-    if isinstance(key, str):
-        key = key.encode("utf-8")
-
-    h = hmac.HMAC(key, hash_alg_instance)
-    h.update(data)
-    signature = h.finalize()
-    logging.info("HMAC Result: %s", signature.hex())
-    return signature
-
-
-@not_keyword
-def compute_gmac(data: bytes, key: bytes, iv: bytes) -> bytes:
-    """Compute the AES-GMAC (Galois Message Authentication Code) for given data.
-
-    :param key: The encryption key (16, 24, or 32 bytes for AES-128, AES-192, AES-256)
-    :param iv: Initialization vector (must be 12 bytes for GCM mode)
-    :param data: Data to authenticate
-    :return: The computed MAC (authentication tag)
-    """
-    aes_gcm = Cipher(algorithms.AES(key), modes.GCM(iv)).encryptor()
-
-    # Authenticate data and return the authentication tag
-    aes_gcm.authenticate_additional_data(data)
-    aes_gcm.finalize()
-    return aes_gcm.tag
-
-
-# TODO maybe remove or change import
-
-
-@not_keyword
-def compute_kmac_from_alg_id(
-    alg_id: rfc9480.AlgorithmIdentifier, data: bytes, key: bytes, ignore_params_check: bool = False
-) -> bytes:
-    """Compute KMAC for the given data using specified key and shake function.
-
-    :param alg_id: The AlgorithmIdentifier specifying the KMAC algorithm.
-    :param data: The data to be hashed.
-    :param key: The key to use for the KMAC.
-    :param ignore_params_check: If True, the check for the `parameters` field is ignored. Defaults to `False`.
-    (**MUST** be absent for KMAC)
-    :return: The KMAC signature
-    :raises ValueError: If the algorithm identifier is not allowed or the `parameters` are not absent.
-    """
-    if alg_id["parameters"].isValue and not ignore_params_check:
-        raise ValueError("For `KMAC` the `parameters` field must be absent!")
-
-    if alg_id["algorithm"] == rfc9481.id_KMACWithSHAKE128:
-        hash_alg = "shake128"
-
-    elif alg_id["algorithm"] == rfc9481.id_KMACWithSHAKE256:
-        hash_alg = "shake256"
-    else:
-        raise ValueError("Unsupported algorithm identifier")
-
-    digest = compute_kmac(hash_alg=hash_alg, key=key, data=data)
-    return digest
-
-
-@not_keyword
-def compute_kmac(hash_alg: str, key: bytes, data: bytes) -> bytes:
-    """Compute KMAC for the given data using specified key and shake function.
-
-    :param hash_alg: The hash algorithm name to use. Defaults to "sha256".
-    :param key: The key to use for the KMAC.
-    :param data: The data to be hashed.
-    :return: The KMAC signature
-    """
-    try:
-        from Crypto.Hash import KMAC128, KMAC256  # pylint: disable=import-outside-toplevel
-    except ImportError:
-        raise ValueError("The 'Cryptodome' library is required for KMAC calculations.")  # pylint: disable=raise-missing-from
-
-    if hash_alg == "shake128":
-        kmac = KMAC128.new(data=data, custom=b"", mac_len=32, key=key)
-        digest = kmac.digest()
-    elif hash_alg == "shake256":
-        kmac = KMAC256.new(data=data, custom=b"", mac_len=64, key=key)
-        digest = kmac.digest()
-    else:
-        raise ValueError(f"Unsupported hash algorithm: {hash_alg}. Only 'shake128' and 'shake256' are supported.")
-
-    logging.info("KMAC-%s Result: %s", hash_alg, digest.hex())
-    return digest
-
-
-@not_keyword
-def compute_password_based_mac(
-    data: bytes,
-    key: bytes,
-    iterations: int = 1000,
-    salt: Optional[bytes] = None,
-    hash_alg: str = "sha256",
-    *,
-    mac_hash_alg: Optional[str] = None,
-):
-    """Implement the password-based MAC algorithm defined in RFC 4210 Sec. 5.1.3.1. The MAC is always HMAC_hash_alg.
-
-    :param data: The data to be hashed.
-    :param key: The key to use for the HMAC.
-    :param iterations: The number of times to do the hash iterations
-    :param salt: The salt to use; if not given, a random 16-byte salt will be generated
-    :param hash_alg: The name of the hash algorithm to use, e.g., 'sha256'
-    :param mac_hash_alg: The name of the hash algorithm to use for the `HMAC` algorithm.
-    Defaults to the same as `hash_alg`.
-    :returns: The HMAC signature
-    """
-    salt = salt or os.urandom(16)
-
-    if isinstance(key, str):
-        key = key.encode("utf-8")
-
-    initial_input = key + salt
-    for _ in range(iterations):
-        initial_input = compute_hash(hash_alg, initial_input)
-
-    signature = compute_hmac(data=data, key=initial_input, hash_alg=mac_hash_alg or hash_alg)
-    logging.info("Signature: %s", signature.hex())
-    return signature
-
-
-@not_keyword
 def compute_aes_cbc(key: bytes, data: bytes, iv: bytes, decrypt: bool = True) -> bytes:
     """Perform AES encryption or decryption in CBC mode.
 
@@ -517,29 +382,6 @@ def compute_ansi_x9_63_kdf(
         counter += 1
 
     return keying_material[:key_length]
-
-
-@not_keyword
-def compute_hkdf(
-    hash_alg: str, key_material: bytes, info: bytes = b"", salt: Optional[bytes] = None, length: int = 32
-) -> bytes:
-    """Compute the HKDF output for the given hash algorithm, key material, and optional user key material (UKM).
-
-    :param hash_alg: The hash algorithm name to use for HKDF (e.g.,"sha256").
-    :param key_material: The input key material (IKM) used for key derivation.
-    :param info: Optional info parameter for HKDF. Defaults to an empty byte string.
-    :param salt: Optional salt value for HKDF. Defaults to None.
-    :param length: The desired length of the output key in bytes. Defaults to 32 bytes.
-    :return: The derived key as bytes.
-    """
-    hash_instance = hash_name_to_instance(hash_alg)
-    hkdf = HKDF(
-        algorithm=hash_instance,
-        length=length,
-        salt=salt,
-        info=info,  # as specified.
-    )
-    return hkdf.derive(key_material)
 
 
 def verify_signature(  # noqa D417 undocumented-param

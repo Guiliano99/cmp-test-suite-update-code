@@ -52,6 +52,7 @@ from resources import (
 from resources.convertutils import copy_asn1_certificate, ensure_is_kem_pub_key, str_to_bytes
 from resources.cryptoutils_bridge import (
     compute_hash,
+    compute_hkdf,
     compute_pbkdf2_from_parameter,
     get_hash_from_alg_id,
     prepare_pbkdf2_alg_id,
@@ -2083,13 +2084,7 @@ def prepare_password_recipient_info(  # noqa D417 undocumented-param
         hash_alg = params.get("hash_alg") or "sha256"
         kdf_alg_id = rfc9480.AlgorithmIdentifier()
         kdf_alg_id["algorithm"] = HKDF_NAME_2_OID[f"hkdf-{hash_alg}"]
-        wrapping_key = cryptoutils.compute_hkdf(
-            hash_alg=hash_alg,
-            info=b"",
-            length=int(params.get("key_length", 32)),
-            salt=None,
-            key_material=cek,
-        )
+        wrapping_key = compute_hkdf(hash_alg=hash_alg, key_material=cek, length=int(params.get("key_length", 32)))
         encrypted_key = keywrap.aes_key_wrap(wrapping_key=wrapping_key, key_to_wrap=cek)
 
     else:

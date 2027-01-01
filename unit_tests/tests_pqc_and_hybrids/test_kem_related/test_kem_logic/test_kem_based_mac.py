@@ -9,7 +9,8 @@ from pyasn1.codec.der import decoder, encoder
 from pyasn1_alt_modules import rfc9480
 from resources.certbuildutils import generate_certificate
 from resources.cmputils import build_ir_from_key, parse_pkimessage, add_general_info_values
-from resources.cryptoutils import compute_ansi_x9_63_kdf, compute_hmac
+from resources.cryptoutils import compute_ansi_x9_63_kdf
+from resources.cryptoutils_bridge import compute_mac_with_alg_id, prepare_mac_alg_id
 from resources.exceptions import BadMessageCheck
 from resources.keyutils import load_private_key_from_file, generate_key
 from resources.protectionutils import (
@@ -55,7 +56,7 @@ class TestKEMBasedMac(unittest.TestCase):
         kem_other_info = prepare_kem_other_info(transaction_id=tx_id, static_string="CMP-KEM")
         der_kem_context = encoder.encode(kem_other_info)
         mac_key = compute_ansi_x9_63_kdf(ss, 32, der_kem_context, hash_alg="sha256", use_version_2=False)
-        mac = compute_hmac(key=mac_key, data=data, hash_alg="sha256")
+        mac = compute_mac_with_alg_id(prepare_mac_alg_id("hmac", hash_alg="sha256"), key=mac_key, data=data)
         self.assertEqual(mac.hex(), computed_mac.hex())
 
     def test_compute_kem_based_mac_with_context(self):
@@ -73,7 +74,7 @@ class TestKEMBasedMac(unittest.TestCase):
         kem_other_info = prepare_kem_other_info(transaction_id=tx_id, static_string="CMP-KEM", context=kem_context)
         der_kem_context = encoder.encode(kem_other_info)
         mac_key = compute_ansi_x9_63_kdf(ss, 32, der_kem_context, hash_alg="sha256", use_version_2=False)
-        mac = compute_hmac(key=mac_key, data=data, hash_alg="sha256")
+        mac = compute_mac_with_alg_id(prepare_mac_alg_id("hmac", hash_alg="sha256"), key=mac_key, data=data)
         self.assertEqual(mac.hex(), computed_mac.hex())
 
     def test_protect_pkimessage_kem_based_mac(self):
