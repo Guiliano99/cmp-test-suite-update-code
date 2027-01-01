@@ -34,8 +34,8 @@ from pq_logic.fips import fips204, fips205
 from pq_logic.fips.fips204 import ML_DSA
 from pq_logic.fips.fips205 import SLH_DSA, integer_to_bytes
 from pq_logic.keys.abstract_pq import PQSignaturePrivateKey, PQSignaturePublicKey
+from resources.cryptoutils_bridge import compute_hash, sha_alg_name_to_oid
 from resources.exceptions import InvalidKeyData
-from resources.oid_mapping import compute_hash, sha_alg_name_to_oid
 from resources.oidutils import SLH_DSA_PRE_HASH_NAME_2_OID
 from resources.typingutils import HashAlgOrNone
 

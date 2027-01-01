@@ -48,7 +48,7 @@ from resources.envdatautils import (
 from resources.exceptions import BadAsn1Data, MismatchingKey
 from resources.keyutils import generate_key, load_private_key_from_file, save_key
 from resources.oid_mapping import may_return_oid_to_name
-from resources.prepare_alg_ids import prepare_pbkdf2_alg_id
+from resources.cryptoutils_bridge import prepare_pbkdf2_alg_id
 from resources.typingutils import PrivateKey, SignKey
 from resources.utils import (
     get_openssl_name_notation,

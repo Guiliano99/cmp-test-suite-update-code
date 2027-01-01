@@ -50,7 +50,6 @@ from resources import (
     convertutils,
     cryptoutils,
     keyutils,
-    oid_mapping,
     prepare_alg_ids,
     utils,
 )
@@ -71,6 +70,17 @@ from resources.convertutils import (
     str_to_bytes,
     subject_public_key_info_from_pubkey,
 )
+from resources.cryptoutils_bridge import (
+    compute_hash,
+    compute_pbkdf2_from_parameter,
+    compute_pbmac1,
+    get_hash_from_alg_id,
+    get_password_salt,
+    hash_name_to_instance,
+    prepare_pbmac1_parameters,
+    same_mac_alg,
+    validate_hash_alg_id,
+)
 from resources.data_objects import FixedSHAKE128, FixedSHAKE256
 from resources.exceptions import (
     BadAlg,
@@ -86,8 +96,6 @@ from resources.exceptions import (
     UnknownOID,
 )
 from resources.oid_mapping import (
-    get_hash_from_oid,
-    hash_name_to_instance,
     may_return_oid_to_name,
 )
 from resources.oidutils import (
@@ -96,6 +104,7 @@ from resources.oidutils import (
     ECDSA_OID_2_NAME,
     HKDF_OID_2_NAME,
     HMAC_OID_2_NAME,
+    HMAC_SHA_OID_2_NAME,
     KMAC_OID_2_NAME,
     LWCMP_MAC_OID_2_NAME,
     MSG_SIG_ALG,
@@ -105,7 +114,6 @@ from resources.oidutils import (
     PQ_STATEFUL_HASH_SIG_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
-    SHA2_NAME_2_OID,
     SHA_OID_2_NAME,
     SUPPORTED_MAC_OID_2_NAME,
     SYMMETRIC_PROT_ALGO,
@@ -190,99 +198,6 @@ def _compare_pbm_parameters(
     return True
 
 
-def _compare_pbkdf2_parameters(
-    param1: rfc8018.PBKDF2_params,
-    param2: rfc8018.PBKDF2_params,
-    allow_null: bool = False,
-    same_salt: bool = False,
-) -> bool:
-    """Compare the sent and received `PBKDF2_params` structure.
-
-    :param param1: The first `PBKDF2Params` structure.
-    :param param2: The second `PBKDF2Params` structure to compare.
-    :param allow_null: If True, allows `parameters` fields for `prf` and `salt` `otherSource`
-        to be NULL instead of absent.
-    :param same_salt: Require exact salt matches if True; otherwise salts may differ.
-    :return: True if all components match; False otherwise.
-    """
-    logging.info("Comparing PBKDF2Params:")
-    logging.info("Sent PBKDF2Params:\n%s", param1.prettyPrint())
-    logging.info("Server PBKDF2Params:\n%s", param2.prettyPrint())
-
-    if param1["salt"].getName() != param2["salt"].getName():
-        logging.info("Mismatch in `salt` CHOICE type.")
-        return False
-
-    if param2["salt"].getName() == "specified":
-        if same_salt and param1["salt"]["specified"] != param2["salt"]["specified"]:
-            return False
-
-    elif param1["salt"].getName() == "otherSource":
-        if not _compare_alg_id(param1["salt"]["otherSource"], param2["salt"]["otherSource"], allow_null):
-            return False
-
-    if int(param1["iterationCount"]) != int(param2["iterationCount"]):
-        return False
-
-    if param1["keyLength"].isValue or param2["keyLength"].isValue:
-        if int(param1["keyLength"]) != int(param2["keyLength"]):
-            return False
-
-    return _compare_alg_id(param1["prf"], param2["prf"], allow_null)
-
-
-def _compare_pbmac1_parameters(
-    param1: bytes,
-    param2: bytes,
-    allow_null: bool = False,
-    same_salt: bool = False,
-) -> bool:
-    """Compare the sent and received `PBMAC1_params` structure.
-
-    :param param1: The first parameters `PBMAC1Parameters` structure.
-    :param param2: The server's `PBMAC1Parameters` structure as bytes extracted directly from the
-        `parameters` field of the `protectionAlg`.
-    :param allow_null: If True, allows `parameters` fields in `keyDerivationFunc` and
-        `messageAuthScheme` to be either unset or set to NULL in `param2`.
-    :param same_salt: Require exact salt matches if True; otherwise salts may differ.
-    :return: True if all components match; False otherwise.
-    """
-    logging.info("Comparing PBMAC1 `parameters`:")
-
-    try:
-        param1, _ = decoder.decode(param1, asn1Spec=rfc8018.PBMAC1_params())
-        param2, _ = decoder.decode(param2, asn1Spec=rfc8018.PBMAC1_params())
-    except pyasn1.error.PyAsn1Error:
-        logging.info("Could not decode `PBMAC1_params` structure.")
-        return False
-
-    try:
-        dec_key_der_func, _ = decoder.decode(
-            (param1["keyDerivationFunc"]["parameters"]),  # type: ignore
-            asn1Spec=rfc8018.PBKDF2_params(),
-        )
-        dec_key_der_func2, _ = decoder.decode(
-            (param2["keyDerivationFunc"]["parameters"]),  # type: ignore
-            asn1Spec=rfc8018.PBKDF2_params(),
-        )
-    except pyasn1.error.PyAsn1Error:
-        logging.info("Could not decode `PBKDF2_params` structure.")
-        return False
-
-    is_eq = _compare_pbkdf2_parameters(dec_key_der_func, dec_key_der_func2, allow_null, same_salt)
-    if not is_eq:
-        raise ValueError(
-            "Mismatch in `keyDerivationFunc` field between the sent and server PBMAC1Parameters structures."
-        )
-
-    if not _compare_alg_id(param1["messageAuthScheme"], param2["messageAuthScheme"], allow_null):  # type: ignore
-        raise ValueError(
-            "Mismatch in `messageAuthScheme` field between the sent and server PBMAC1Parameters structures."
-        )
-
-    return True
-
-
 @not_keyword
 def add_cert_to_pkimessage_used_by_protection(
     pki_message: PKIMessageTMP,
@@ -351,63 +266,23 @@ def add_cert_to_pkimessage_used_by_protection(
             ) from err
 
 
-def _compute_pbmac1_from_param(
-    prot_params: Union[bytes, rfc8018.PBMAC1_params],  # type: ignore
-    password: bytes,
-    data: bytes,
-    unsafe_decoding: bool,
-    enforce_lwcmp: bool = False,
-) -> bytes:
-    """Compute the PBMAC1 with the DER-encoded bytes or the structure.
+def _check_lwcmp_pbmac1(alg_id: rfc9480.AlgorithmIdentifier) -> None:
+    """Check that PBMAC1 uses one SHA-2 hash for the `prf` and the `mac`.
 
-    :param prot_params: The DER-encoded `parameters` or the `PBMAC1_params` structure.
-    :param password: The shared secret used for the key derivation.
-    :param data: The data to authenticate.
-    :param unsafe_decoding: If True, allows extra data (rest) after decoding the structure.
-    :param enforce_lwcmp: If True, enforces that the hash algorithm is the same for `prf` and `mac`.
-    :return: The computed message authentication code value.
+    :param alg_id: The PBMAC1 `AlgorithmIdentifier`.
+    :raises LwCMPViolation: If the hash algorithms are different.
+    :raises BadAlg: If the hash algorithm is not SHA-2.
     """
-    if not isinstance(prot_params, rfc8018.PBMAC1_params):
-        prot_params, rest = decoder.decode(prot_params, rfc8018.PBMAC1_params())
-        if rest != b"" and not unsafe_decoding:
-            raise BadAsn1Data("PBMAC1_params")
-
-    prot_params: rfc8018.PBMAC1_params
-
-    if not unsafe_decoding and prot_params["keyDerivationFunc"]["algorithm"] != rfc8018.id_PBKDF2:
-        raise BadAlg(
-            "The `keyDerivationFunc` algorithm MUST be PBKDF2, "
-            f"{may_return_oid_to_name(prot_params['keyDerivationFunc']['algorithm'])} is not supported."
-        )
-
-    if not isinstance(prot_params["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params):
-        pbkdf2_param, rest = decoder.decode(prot_params["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params())
-        if rest != b"" and not unsafe_decoding:
-            raise BadAsn1Data("PBKDF2_params")
-
-    else:
-        pbkdf2_param = prot_params["keyDerivationFunc"]["parameters"]
-
-    if prot_params["messageAuthScheme"]["algorithm"] not in HMAC_OID_2_NAME:
-        raise BadAlg(
-            "The `PBMAC1_params` MAC algorithm MUST be HAMC, "
-            f"{may_return_oid_to_name(prot_params['messageAuthScheme']['algorithm'])} is not supported."
-        )
-
-    hash_alg = HMAC_OID_2_NAME[prot_params["messageAuthScheme"]["algorithm"]].split("-")[1]
-    pbkdf2_hash_alg = get_hash_from_oid(pbkdf2_param["prf"]["algorithm"]).split("-")[1]  # type: ignore
-    if pbkdf2_hash_alg != hash_alg and enforce_lwcmp:
+    params = decoder.decode(encoder.encode(alg_id["parameters"]), rfc8018.PBMAC1_params())[0]
+    kdf_params = decoder.decode(params["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params())[0]
+    mac, prf = params["messageAuthScheme"]["algorithm"], kdf_params["prf"]["algorithm"]
+    if mac not in HMAC_SHA_OID_2_NAME:
+        raise BadAlg("The `PBMAC1Parameters` must use SHA-2 (`enforce_lwcmp` is True).")
+    if mac != prf:
         raise LwCMPViolation(
             "The `owf` and `mac` fields in `PBMAC1Parameters` must be the same hash algorithm."
-            f"MAC: {hash_alg}, PBKDF2: {pbkdf2_hash_alg}"
+            f"MAC: {may_return_oid_to_name(mac)}, PBKDF2: {may_return_oid_to_name(prf)}"
         )
-    if enforce_lwcmp and hash_alg not in SHA2_NAME_2_OID:
-        raise BadAlg("The `PBMAC1Parameters` must use SHA-2 (`enforce_lwcmp` is True).")
-
-    derived_key = cryptoutils.compute_pbkdf2_from_parameter(pbkdf2_param, key=password)
-
-    mac = cryptoutils.compute_hmac(key=derived_key, data=data, hash_alg=hash_alg)
-    return mac
 
 
 @not_keyword
@@ -434,7 +309,7 @@ def dh_based_mac_derive_key(
 
     for i in range(1, rounds):
         next_input = f"{i}".encode("ascii") + basekey
-        tmp = cryptoutils.compute_hash(alg_name=owf, data=next_input)
+        tmp = compute_hash(alg_name=owf, data=next_input)
         derived_key.extend(tmp)
 
     return bytes(derived_key[:desired_length])
@@ -479,7 +354,7 @@ def compute_dh_based_mac_from_alg_id(
         raise BadDataFormat("The `owf` field must not have parameters.")
 
     owf = SHA_OID_2_NAME[owf_oid["algorithm"]]
-    derived_key = oid_mapping.compute_hash(alg_name=owf, data=shared_secret)
+    derived_key = compute_hash(alg_name=owf, data=shared_secret)
 
     mac_alg_oid = params["mac"]["algorithm"]
 
@@ -537,8 +412,6 @@ def compute_mac_from_alg_id(key: bytes, alg_id: rfc9480.AlgorithmIdentifier, dat
     protection_type_oid = alg_id["algorithm"]
     prot_params = alg_id["parameters"]
 
-    unsafe_decoding = True
-
     if protection_type_oid in HMAC_OID_2_NAME:
         hash_alg = HMAC_OID_2_NAME[protection_type_oid].split("-")[1]
         return cryptoutils.compute_hmac(data=data, key=key, hash_alg=hash_alg)
@@ -547,11 +420,7 @@ def compute_mac_from_alg_id(key: bytes, alg_id: rfc9480.AlgorithmIdentifier, dat
         return cryptoutils.compute_kmac_from_alg_id(alg_id=alg_id, data=data, key=key)
 
     if protection_type_oid == rfc8018.id_PBMAC1:
-        mac = _compute_pbmac1_from_param(
-            prot_params=prot_params, password=key, data=data, unsafe_decoding=unsafe_decoding
-        )
-
-        return mac
+        return compute_pbmac1(alg_id, password=key, data=data)
 
     if protection_type_oid == rfc4210.id_PasswordBasedMac:
         if not isinstance(prot_params, rfc9480.PBMParameter):
@@ -605,14 +474,9 @@ def _compute_symmetric_protection(
         return cryptoutils.compute_kmac_from_alg_id(alg_id=alg_id, data=encoded, key=password)
 
     if protection_type_oid == rfc8018.id_PBMAC1:
-        mac = _compute_pbmac1_from_param(
-            prot_params=prot_params,
-            password=password,
-            data=encoded,
-            unsafe_decoding=unsafe_decoding,
-            enforce_lwcmp=enforce_lwcmp,
-        )
-
+        mac = compute_pbmac1(alg_id, password=password, data=encoded)
+        if enforce_lwcmp:
+            _check_lwcmp_pbmac1(alg_id)
         return mac
 
     if protection_type_oid == rfc4210.id_PasswordBasedMac:
@@ -624,13 +488,7 @@ def _compute_symmetric_protection(
         salt = prot_params["salt"].asOctets()
         iterations = int(prot_params["iterationCount"])
 
-        hash_alg_owf = get_hash_from_oid(prot_params["owf"]["algorithm"])
-
-        if hash_alg_owf is None:
-            raise BadAlg(
-                f"Unsupported hash algorithm in `owf`: {prot_params['owf']['algorithm']}"
-                f"{may_return_oid_to_name(prot_params['owf']['algorithm'])}"
-            )
+        hash_alg_owf = validate_hash_alg_id(prot_params["owf"])
         if prot_params["mac"]["algorithm"] not in HMAC_OID_2_NAME:
             raise BadAlg(
                 "The `PBMParameter` must use HMAC. Other MAC algorithms are not supported. "
@@ -643,7 +501,7 @@ def _compute_symmetric_protection(
             raise LwCMPViolation(
                 f"The hash algorithm in `owf` and `mac` must be the same. Got {hash_alg_owf} and {mac_hash_alg}."
             )
-        if enforce_lwcmp and mac_hash_alg not in SHA2_NAME_2_OID:
+        if enforce_lwcmp and prot_params["mac"]["algorithm"] not in HMAC_SHA_OID_2_NAME:
             raise BadAlg("The `PBMAC1Parameters` must use SHA-2 (`enforce_lwcmp` is True).")
 
         return cryptoutils.compute_password_based_mac(
@@ -776,7 +634,7 @@ def _prepare_signature_prot_alg_id(
 
     cert_hash_alg = None
     if cert is not None:
-        cert_hash_alg = get_hash_from_oid(cert["signatureAlgorithm"]["algorithm"], only_hash=True)
+        cert_hash_alg = get_hash_from_alg_id(cert["signatureAlgorithm"])
 
     hash_alg = hash_alg or cert_hash_alg or "sha256"
 
@@ -807,7 +665,7 @@ def _prepare_mac_alg_id(protection: str, **params) -> rfc9480.AlgorithmIdentifie
     elif protection_type == ProtectionAlgorithm.PBMAC1:
         prot_alg_id["algorithm"] = rfc8018.id_PBMAC1
         salt = convertutils.str_to_bytes(params.get("salt") or os.urandom(16))
-        pbmac1_parameters = prepare_alg_ids.prepare_pbmac1_parameters(
+        pbmac1_parameters = prepare_pbmac1_parameters(
             salt=salt,
             iterations=int(params.get("iterations", 262144)),
             length=int(params.get("length", 32)),
@@ -858,7 +716,7 @@ def _prepare_prot_alg_id(
     elif protection_type == ProtectionAlgorithm.PBMAC1:
         prot_alg_id["algorithm"] = rfc8018.id_PBMAC1
         salt = convertutils.str_to_bytes(params.get("salt", os.urandom(16)))
-        pbmac1_parameters = prepare_alg_ids.prepare_pbmac1_parameters(
+        pbmac1_parameters = prepare_pbmac1_parameters(
             salt=salt,
             iterations=int(params.get("iterations", 262144)),
             length=int(params.get("length", 32)),
@@ -1321,8 +1179,7 @@ def _verify_pki_message_sig(pki_message: PKIMessageTMP, public_key: Optional[Ver
             )
         verify_rsassa_pss_from_alg_id(pub_key, data=encoded, signature=protection_value, alg_id=prot_alg_id)
     else:
-        hash_alg = get_hash_from_oid(protection_type_oid)
-        hash_alg = hash_alg if hash_alg is None else hash_alg.split("-")[-1]
+        hash_alg = get_hash_from_alg_id(prot_alg_id)
         if public_key is not None:
             verify_signature_with_alg_id(
                 public_key=public_key, data=encoded, signature=protection_value, alg_id=prot_alg_id
@@ -1505,12 +1362,7 @@ def _compare_mac_params(
 
     name = may_return_oid_to_name(first_param["algorithm"])
     if name == "pbmac1":
-        if not _compare_pbmac1_parameters(
-            der_data,
-            second_param["parameters"].asOctets(),
-            same_salt=same_salt,
-            allow_null=allow_null,
-        ):
+        if not same_mac_alg(first_param, second_param, same_salt=same_salt, allow_null=allow_null):
             raise ValueError("The parameters of the `protectionAlg` field are different.")
     elif name == "password_based_mac":
         if not _compare_pbm_parameters(
@@ -1767,8 +1619,7 @@ def signature_protection_must_match(  # noqa D417 undocumented-param
 
     check_signature_alg_is_consistent(response, pki_conf, pki_polling)
     first_msg_cert = response["extraCerts"][0]
-    hash_alg = get_hash_from_oid(response["header"]["protectionAlg"]["algorithm"])
-    hash_alg = None if hash_alg is None else hash_alg.split("-")[1]
+    hash_alg = get_hash_from_alg_id(response["header"]["protectionAlg"])
 
     try:
         certutils.verify_signature_with_cert(
@@ -1835,8 +1686,8 @@ def verify_rsassa_pss_from_alg_id(
         else:
             params = alg_id["parameters"]
         salt_length = int(params["saltLength"])
-        hash_alg = get_hash_from_oid(params["hashAlgorithm"]["algorithm"])
-        hash_algorithm = hash_name_to_instance(hash_alg)  # type: ignore
+        hash_alg = validate_hash_alg_id(params["hashAlgorithm"])
+        hash_algorithm = hash_name_to_instance(hash_alg)
 
         mgf_algorithm_encoded = params["maskGenAlgorithm"]["parameters"]
         mgf_oid = params["maskGenAlgorithm"]["algorithm"]
@@ -2012,7 +1863,7 @@ def get_cmp_protection_salt(  # noqa D417 undocumented-param
 
     Raises:
     ------
-        - `ValueError`: If the salt is not of type `specified` for `PBMAC1`.
+        - `BadAlg`: If the salt is not of type `specified` for `PBMAC1`.
         - `NotImplementedError`: If the protection algorithm is neither `PBMAC1` nor `Password-Based-Mac`.
 
     Examples:
@@ -2021,18 +1872,7 @@ def get_cmp_protection_salt(  # noqa D417 undocumented-param
 
     """
     if protection_alg["algorithm"] == rfc9481.id_PBMAC1:
-        if not isinstance(protection_alg["parameters"], rfc8018.PBMAC1_params):
-            prot_params, _ = decoder.decode(protection_alg["parameters"], rfc8018.PBMAC1_params())
-            pbkdf2_params, _ = decoder.decode(prot_params["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params())
-
-            if pbkdf2_params["salt"].getName() != "specified":
-                raise ValueError("The salt is only supported when of type `specified`")
-
-            salt = pbkdf2_params["salt"]["specified"].asOctets()
-        else:
-            salt = protection_alg["parameters"]["keyDerivationFunc"]["parameters"]["salt"]["specified"].asOctets()
-
-        return salt
+        return get_password_salt(protection_alg)
 
     if protection_alg["algorithm"] == rfc9481.id_PasswordBasedMac:
         if not isinstance(protection_alg["parameters"], rfc9480.PBMParameter):
@@ -2071,11 +1911,7 @@ def compute_kdf_from_alg_id(kdf_alg_id: rfc9480.AlgorithmIdentifier, ss: bytes, 
         else:
             sha_alg_id = kdf_alg_id["parameters"]
 
-        hash_alg = get_hash_from_oid(sha_alg_id["algorithm"])
-        if hash_alg is None:
-            _name = may_return_oid_to_name(sha_alg_id["algorithm"])
-            raise BadAlg(f"Unsupported hash algorithm: {_name}")
-
+        hash_alg = validate_hash_alg_id(sha_alg_id)
         return cryptoutils.compute_ansi_x9_63_kdf(
             shared_secret=ss,
             hash_alg=hash_alg,
@@ -2085,16 +1921,7 @@ def compute_kdf_from_alg_id(kdf_alg_id: rfc9480.AlgorithmIdentifier, ss: bytes, 
         )
 
     if kdf_alg_id["algorithm"] == rfc9481.id_PBKDF2:
-        if not isinstance(kdf_alg_id["parameters"], rfc8018.PBKDF2_params):
-            pbkdf2_params = decoder.decode(kdf_alg_id["parameters"], asn1Spec=rfc9480.AlgorithmIdentifier())[0]
-        else:
-            pbkdf2_params = kdf_alg_id["parameters"]
-
-        if pbkdf2_params["prf"]["algorithm"] not in HMAC_OID_2_NAME:
-            _name = may_return_oid_to_name(pbkdf2_params["prf"]["algorithm"])
-            raise BadAlg(f"Unsupported PRF algorithm: {_name}. Only HMAC is supported.")
-
-        return cryptoutils.compute_pbkdf2_from_parameter(key=ss, parameters=pbkdf2_params)
+        return compute_pbkdf2_from_parameter(key=ss, parameters=kdf_alg_id["parameters"])
 
     raise ValueError(f"Unsupported KDF algorithm: {kdf_alg_id['algorithm']}")
 
@@ -2398,15 +2225,15 @@ def get_rsa_oaep_padding(param: rfc4055.RSAES_OAEP_params) -> padding.OAEP:
     :raises ValueError: If there is an error decoding the mask generation function parameters.
     :raises NotImplementedError: If the pSourceFunc parameter is present (not supported by the implementation).
     """
-    hash_name = get_hash_from_oid(param["hashFunc"]["algorithm"])
-    hash_fun = hash_name_to_instance(hash_name)  # type: ignore
+    hash_fun = hash_name_to_instance(validate_hash_alg_id(param["hashFunc"]))
 
     data = param["maskGenFunc"]["parameters"]
     oid, rest = decoder.decode(data, univ.ObjectIdentifier())
     if rest != b"":
         raise BadAsn1Data("MGF1 parameters")
 
-    mgf_hash_alg = hash_name_to_instance(get_hash_from_oid(oid))  # type: ignore
+    mgf_alg_id = prepare_alg_ids.prepare_alg_id(str(oid))
+    mgf_hash_alg = hash_name_to_instance(validate_hash_alg_id(mgf_alg_id))
 
     if param["pSourceFunc"].isValue:
         raise NotImplementedError("pSourceFunc is not supported")
@@ -2448,11 +2275,11 @@ def sign_data_with_alg_id(  # noqa: D417 Missing argument descriptions in the do
 
     # TODO fix this
     if oid in RSASSA_PSS_OID_2_NAME and isinstance(key, rsa.RSAPrivateKey):
-        hash_alg = get_hash_from_oid(oid, only_hash=True)
+        hash_alg = get_hash_from_alg_id(alg_id)
         return cryptoutils.sign_data(key=key, data=data, hash_alg=hash_alg, use_rsa_pss=True)
 
     if oid in PQ_OID_2_NAME or oid in TRAD_SIG_OID_2_NAME:
-        hash_alg = get_hash_from_oid(oid, only_hash=True)
+        hash_alg = get_hash_from_alg_id(alg_id)
         return cryptoutils.sign_data(key=key, data=data, hash_alg=hash_alg, use_rsa_pss=False)
     raise ValueError(f"Unsupported private key type: {type(key).__name__} oid:{may_return_oid_to_name(oid)}")
 
@@ -2658,7 +2485,7 @@ def verify_signature_with_alg_id(  # noqa: D417 Missing argument descriptions in
 
     elif oid in PQ_OID_2_NAME or str(oid) in PQ_OID_2_NAME or oid in TRAD_SIG_OID_2_NAME:
         try:
-            hash_alg = get_hash_from_oid(oid, only_hash=True)
+            hash_alg = get_hash_from_alg_id(alg_id)
             keyutils.check_consistency_sig_alg_id_and_key(alg_id, public_key)
 
         except ValueError as e:

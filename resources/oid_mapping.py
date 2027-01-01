@@ -11,9 +11,8 @@ corresponding OIDs.
 """
 
 import logging
-from typing import Optional, Union
+from typing import Optional
 
-from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import dsa, ec
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc9480, rfc9481
@@ -26,18 +25,16 @@ from pq_logic.tmp_oids import (
     COMPOSITE_SIG_OID_TO_NAME,
     COMPOSITE_SIG_PREHASH_OID_2_HASH,
 )
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.oidutils import (
     ALL_KNOWN_NAMES_2_OID,
     ALL_KNOWN_OIDS_2_NAME,
-    ALLOWED_HASH_TYPES,
     CURVE_NAMES_TO_INSTANCES,
     ML_DSA_OID_2_NAME,
-    OID_HASH_MAP,
-    OID_HASH_NAME_2_OID,
     PQ_NAME_2_OID,
-    PQ_OID_2_NAME,
     PQ_SIG_OID_2_NAME,
     PQ_SIG_PRE_HASH_OID_2_NAME,
+    SIG_NAME_2_OID,
     SLH_DSA_HASH_MAPPING,
     SLH_DSA_OID_2_NAME,
     SLH_DSA_PRE_HASH_NAME_2_OID,
@@ -99,25 +96,7 @@ def get_signing_oid(key, hash_alg: Optional[str], use_pss: bool = False) -> Opti
     if key_type in TRAD_SIG_NAME_2_OID:
         return TRAD_SIG_NAME_2_OID[key_type]
 
-    return OID_HASH_NAME_2_OID.get(name) or SUPPORTED_MAC_NAME_2_OID.get(key_type)
-
-
-@not_keyword
-def sha_alg_name_to_oid(hash_name: str) -> univ.ObjectIdentifier:
-    """Perform a lookup for the provided hash name.
-
-    :param hash_name: A string representing the hash name to look up. Example hash names could be "sha256"
-                      or "hmac-sha256"
-    :return: The corresponding `pyasn1` OID.
-    """
-    hash_name = hash_name.lower().strip()
-
-    if hash_name in OID_HASH_MAP.values():
-        for key, value in OID_HASH_MAP.items():
-            if hash_name == value:
-                return key
-
-    raise ValueError(f"Hash name is not supported: {hash_name}")
+    return SIG_NAME_2_OID.get(name) or SUPPORTED_MAC_NAME_2_OID.get(key_type)
 
 
 @not_keyword
@@ -132,57 +111,6 @@ def get_curve_instance(curve_name: str) -> ec.EllipticCurve:
         raise ValueError(f"The Curve: {curve_name} is not Supported!")
 
     return CURVE_NAMES_TO_INSTANCES[curve_name]
-
-
-@not_keyword
-def get_hash_from_oid(oid: univ.ObjectIdentifier, only_hash: bool = False) -> Union[str, None]:
-    """Determine the name of a hashing function used in a signature algorithm given by its oid.
-
-    Note: If only a hash name is needed, set `only_hash` to `True`, unless only a hash name is contained in the OID.
-    Then use `only_hash=False`.
-
-    :param oid: `pyasn1 univ.ObjectIdentifier`, OID of signing algorithm
-    :param only_hash: A flag indicating if only the hash name shall be returned if one is contained.
-    :return: The name of the hashing algorithm, e.g., 'sha256' or `None`, if the
-    signature algorithm does not use one.
-    """
-    if oid in {rfc9481.id_Ed25519, rfc9481.id_Ed448}:
-        return None
-
-    if oid in COMPOSITE_SIG_PREHASH_OID_2_HASH:
-        return COMPOSITE_SIG_PREHASH_OID_2_HASH[oid]
-
-    try:
-        if oid in PQ_SIG_PRE_HASH_OID_2_NAME:
-            return PQ_SIG_PRE_HASH_OID_2_NAME[oid].split("-")[-1]
-
-        if oid in PQ_OID_2_NAME:
-            return None
-
-        return OID_HASH_MAP[oid] if not only_hash else OID_HASH_MAP[oid].split("-")[1]
-    except KeyError as err:
-        name = may_return_oid_to_name(oid)
-        raise ValueError(
-            f"Unknown signature algorithm OID {oid}: {name}, check OID_HASH_MAP in cryptoutils.py"
-        ) from err
-
-
-@not_keyword
-def hash_name_to_instance(alg: str) -> hashes.HashAlgorithm:
-    """Return an instance of a hash algorithm object based on its name.
-
-    :param alg: The name of hashing algorithm, e.g., 'sha256'
-    :return: `cryptography.hazmat.primitives.hashes`
-    :raises ValueError: If the specified hash algorithm is not supported.
-    """
-    try:
-        # to also get the hash function with rsa-sha1 and so on.
-        if "-" in alg:
-            return ALLOWED_HASH_TYPES[alg.split("-")[1]]
-
-        return ALLOWED_HASH_TYPES[alg]
-    except KeyError as err:
-        raise ValueError(f"Unsupported hash algorithm: {alg}") from err
 
 
 @not_keyword
@@ -229,21 +157,6 @@ def get_alg_oid_from_key_hash(
         return alg_oid
 
     raise ValueError(f"Unsupported signature algorithm for ({type(key).__name__}, {hash_alg})")
-
-
-@not_keyword
-def compute_hash(alg_name: str, data: bytes) -> bytes:
-    """Calculate the hash of data using an algorithm given by its name.
-
-    :param alg_name: The Name of algorithm, e.g., 'sha256', see HASH_NAME_OBJ_MAP.
-    :param data: The buffer we want to hash.
-    :return: The resulting hash.
-    :raises ValueError: If the specified hash algorithm is not supported.
-    """
-    hash_class = hash_name_to_instance(alg_name)
-    digest = hashes.Hash(hash_class)
-    digest.update(data)
-    return digest.finalize()
 
 
 @not_keyword
@@ -302,7 +215,7 @@ def get_digest_hash_alg_from_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> str:
     if oid in PQ_SIG_OID_2_NAME:
         return "sha512"
 
-    hash_alg = get_hash_from_oid(oid, only_hash=True)
+    hash_alg = get_hash_from_alg_id(alg_id)
     if hash_alg is None:
         raise ValueError(f"Unsupported hash algorithm: {oid}, please check `_get_digest_hash_alg_from_alg_id`")
     return hash_alg

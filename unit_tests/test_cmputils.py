@@ -9,9 +9,10 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from pyasn1_alt_modules import rfc5280
 
 # from resources import asn1utils
-from resources import cmputils, keyutils, oid_mapping
+from resources import cmputils, keyutils
 from resources.asn1utils import get_asn1_value, get_asn1_value_as_bytes, get_asn1_value_as_string
 from resources.certbuildutils import build_csr
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.utils import load_and_decode_pem_file
 
 
@@ -104,8 +105,7 @@ class TestCmpUtils(unittest.TestCase):
         sig_algorithm = cert["signatureAlgorithm"]["algorithm"]
         self.assertEqual("1.2.840.113549.1.1.5", str(sig_algorithm))
 
-        hash_alg_name = oid_mapping.get_hash_from_oid(sig_algorithm)
-        self.assertEqual("sha1", hash_alg_name.split("-")[1])
+        self.assertEqual("sha1", get_hash_from_alg_id(cert["signatureAlgorithm"]))
 
     def test_build_p10cr_without_attributes(self):
         """

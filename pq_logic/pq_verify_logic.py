@@ -37,8 +37,8 @@ from resources import certutils, compareutils, convertutils, keyutils, protectio
 from resources.asn1_structures import PKIMessageTMP
 from resources.certextractutils import get_extension
 from resources.convertutils import ensure_is_pq_verify_key
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.exceptions import BadAsn1Data, BadMessageCheck, BadSigAlgID, InvalidAltSignature, UnknownOID
-from resources.oid_mapping import get_hash_from_oid
 from resources.oidutils import (
     MSG_SIG_ALG,
     PQ_OID_2_NAME,
@@ -492,8 +492,7 @@ def verify_crl_signature(  # noqa D417 undocumented-param
     """
     crl_tbs = encoder.encode(crl["tbsCertList"])
     crl_signature = crl["signature"].asOctets()
-    hash_oid = crl["signatureAlgorithm"]["algorithm"]
-    hash_alg = get_hash_from_oid(hash_oid, only_hash=True)
+    hash_alg = get_hash_from_alg_id(crl["signatureAlgorithm"])
     certutils.verify_signature_with_cert(signature=crl_signature, hash_alg=hash_alg, data=crl_tbs, asn1cert=ca_cert)
 
     alt_extn = rfc5280.Extensions().subtype(explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0))

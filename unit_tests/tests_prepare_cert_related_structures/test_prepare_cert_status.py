@@ -7,7 +7,7 @@ import unittest
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc9480
-from resources import oid_mapping
+from resources import cryptoutils_bridge
 from resources.cmputils import prepare_certstatus
 
 
@@ -71,7 +71,7 @@ class TestPrepareCertStatus(unittest.TestCase):
         decoded_cert_status, rest = decoder.decode(encoded_cert_status, asn1Spec=rfc9480.CertStatus())
         self.assertEqual(rest, b"")
         self.assertTrue(decoded_cert_status["hashAlg"].isValue)
-        self.assertEqual(decoded_cert_status["hashAlg"]["algorithm"], oid_mapping.sha_alg_name_to_oid(self.hash_alg))
+        self.assertEqual(decoded_cert_status["hashAlg"]["algorithm"], cryptoutils_bridge.sha_alg_name_to_oid(self.hash_alg))
 
     def test_certstatus_without_hash_algorithm(self):
         """

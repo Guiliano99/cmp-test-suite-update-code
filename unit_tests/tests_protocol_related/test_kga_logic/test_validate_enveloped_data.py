@@ -20,7 +20,7 @@ from resources.envdatautils import (
     wrap_key_password_based_key_management_technique, prepare_password_recipient_info,
 )
 from resources.keyutils import generate_key, load_private_key_from_file
-from resources.oid_mapping import sha_alg_name_to_oid
+from resources.cryptoutils_bridge import sha_alg_name_to_oid
 from resources.protectionutils import protect_pkimessage
 
 from unit_tests.utils_for_test import (

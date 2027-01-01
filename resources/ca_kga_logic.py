@@ -53,11 +53,15 @@ from resources import (
 from resources.asn1_structures import PKIMessageTMP
 from resources.asn1utils import try_decode_pyasn1
 from resources.convertutils import str_to_bytes
+from resources.cryptoutils_bridge import (
+    compute_hash,
+    compute_pbkdf2_from_parameter,
+    get_hash_from_alg_id,
+    validate_hash_alg_id,
+)
 from resources.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, MismatchingKey
 from resources.oid_mapping import (
-    compute_hash,
     get_digest_hash_alg_from_alg_id,
-    get_hash_from_oid,
     may_return_oid_to_name,
 )
 from resources.oidutils import (
@@ -1231,7 +1235,7 @@ def validate_signed_data_structure(
         certs=certs,
         asym_key_package_bytes=encap_content_info_data,
         signature=data["signature"],
-        hash_alg=get_hash_from_oid(data["signatureAlgorithm"]["algorithm"], only_hash=True),
+        hash_alg=get_hash_from_alg_id(data["signatureAlgorithm"]),
         trustanchors=trustanchors,
     )
 
@@ -1414,14 +1418,7 @@ def validate_signature_and_digest_alg(
 
     _is_signature_alg_id(sig_alg_id)
 
-    try:
-        hash_name_dig = get_hash_from_oid(digest_alg_id["algorithm"])
-    except ValueError as e:
-        raise BadAlg(
-            "The `digestAlgorithm` OID is not supported or invalid!."
-            f"Got: {may_return_oid_to_name(digest_alg_id['algorithm'])}"
-        ) from e
-
+    hash_name_dig = validate_hash_alg_id(digest_alg_id)
     hash_name_sig = get_digest_hash_alg_from_alg_id(alg_id=sig_alg_id)
     if hash_name_sig != hash_name_dig:
         raise ValueError(
@@ -1642,7 +1639,7 @@ def _compute_password_based_key_management_technique(
     :return: The decrypted key as a byte string.
     :raises ValueError: If key derivation or decryption fails.
     """
-    derive_key = cryptoutils.compute_pbkdf2_from_parameter(parameters, key=password)
+    derive_key = compute_pbkdf2_from_parameter(parameters, key=password)
     logging.info("Derived `PWRI` key: %s", derive_key.hex())
     return keywrap.aes_key_unwrap(wrapping_key=derive_key, wrapped_key=encrypted_key)
 

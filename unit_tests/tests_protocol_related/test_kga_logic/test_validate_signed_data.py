@@ -12,7 +12,7 @@ from resources.ca_kga_logic import validate_signed_data_structure
 from resources.certutils import parse_certificate
 from resources.envdatautils import prepare_asymmetric_key_package, prepare_signed_data
 from resources.keyutils import generate_key, load_private_key_from_file
-from resources.oid_mapping import sha_alg_name_to_oid
+from resources.cryptoutils_bridge import sha_alg_name_to_oid
 
 
 class TestCheckSignedData(unittest.TestCase):

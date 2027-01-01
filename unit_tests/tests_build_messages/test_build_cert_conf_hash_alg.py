@@ -13,7 +13,7 @@ from resources.certbuildutils import build_certificate
 from resources.cmputils import build_cert_conf_from_resp
 from resources.exceptions import BadCertId
 from resources.keyutils import load_private_key_from_file
-from resources.oid_mapping import sha_alg_name_to_oid
+from resources.cryptoutils_bridge import sha_alg_name_to_oid
 from unit_tests.utils_for_test import load_ca_cert_and_key
 
 

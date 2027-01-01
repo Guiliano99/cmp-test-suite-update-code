@@ -20,8 +20,8 @@ from pq_logic.keys.abstract_pq import PQSignaturePrivateKey
 from resources import certbuildutils, certextractutils, certutils, convertutils, cryptoutils, keyutils, utils
 from resources.asn1_structures import CatalystPreTBSCertificate
 from resources.convertutils import subject_public_key_info_from_pubkey
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.exceptions import BadAlg, BadAsn1Data
-from resources.oid_mapping import get_hash_from_oid
 from resources.oidutils import (
     PQ_NAME_2_OID,
     id_ce_altSignatureAlgorithm,
@@ -390,7 +390,7 @@ def verify_catalyst_signature(  # noqa: D417 Missing a parameter in the Docstrin
 
     # Step 2: Verify the alternative signature
     pq_pub_key = keyutils.load_public_key_from_spki(catalyst_ext["spki"])
-    hash_alg = get_hash_from_oid(catalyst_ext["alg_id"]["algorithm"], only_hash=True)
+    hash_alg = get_hash_from_alg_id(catalyst_ext["alg_id"])
 
     alt_sig_data = extract_alt_signature_data(cert)
     pq_pub_key = convertutils.ensure_is_verify_key(pq_pub_key)

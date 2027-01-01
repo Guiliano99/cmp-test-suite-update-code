@@ -52,6 +52,7 @@ from resources import (
 from resources.asn1_structures import CertProfileValueAsn1, KemCiphertextInfoAsn1, PKIMessagesTMP, PKIMessageTMP
 from resources.asn1utils import try_decode_pyasn1
 from resources.convertutils import copy_asn1_certificate, str_to_bytes
+from resources.cryptoutils_bridge import compute_hash, get_hash_from_alg_id, sha_alg_name_to_oid
 from resources.exceptions import BadAsn1Data, BadCertTemplate, BadDataFormat, BadRequest
 from resources.typingutils import (
     CertObjOrPath,
@@ -2998,16 +2999,15 @@ def calculate_cert_hash(  # noqa D417 undocumented-param
     | ${cert_hash}= | Calculate Cert Hash | cert=${certificate} | different_hash=True |
 
     """
-    sig_algorithm = cert["signatureAlgorithm"]["algorithm"]
     if different_hash:
-        hash_alg = oid_mapping.get_hash_from_oid(sig_algorithm, only_hash=True)
+        hash_alg = get_hash_from_alg_id(cert["signatureAlgorithm"])
         if hash_alg == "sha256":
             hash_alg = "sha512"
         else:
             hash_alg = "sha256"
 
     if hash_alg is None:
-        hash_alg = oid_mapping.get_hash_from_oid(sig_algorithm, only_hash=True)
+        hash_alg = get_hash_from_alg_id(cert["signatureAlgorithm"])
 
     if hash_alg is None:
         raise ValueError(
@@ -3016,7 +3016,7 @@ def calculate_cert_hash(  # noqa D417 undocumented-param
         )
 
     der_cert = asn1utils.encode_to_der(cert)
-    hash_value = oid_mapping.compute_hash(hash_alg, der_cert)
+    hash_value = compute_hash(hash_alg, der_cert)
     return hash_value
 
 
@@ -3078,20 +3078,19 @@ def prepare_certstatus(  # noqa D417 undocumented-param
         cert_status["statusInfo"] = prepare_pkistatusinfo(status, failinfo=failinfo, texts=text)
 
     if hash_alg is not None:
-        cert_status["hashAlg"]["algorithm"] = oid_mapping.sha_alg_name_to_oid(hash_alg)
+        cert_status["hashAlg"]["algorithm"] = sha_alg_name_to_oid(hash_alg)
 
     if hash_alg is None and cert is not None:
-        sig_algorithm = cert["signatureAlgorithm"]["algorithm"]
-        hash_alg = oid_mapping.get_hash_from_oid(sig_algorithm, only_hash=True)
+        hash_alg = get_hash_from_alg_id(cert["signatureAlgorithm"])
         if different_hash:
             if hash_alg == "sha256":
                 hash_alg = "sha512"
             else:
                 hash_alg = "sha256"
-            cert_status["hashAlg"]["algorithm"] = oid_mapping.sha_alg_name_to_oid(hash_alg)
+            cert_status["hashAlg"]["algorithm"] = sha_alg_name_to_oid(hash_alg)
 
     if cert is not None and not cert_hash and hash_alg:
-        cert_hash = oid_mapping.compute_hash(alg_name=hash_alg, data=encoder.encode(cert))
+        cert_hash = compute_hash(alg_name=hash_alg, data=encoder.encode(cert))
 
     if cert_hash is not None:
         if bad_cert_id:

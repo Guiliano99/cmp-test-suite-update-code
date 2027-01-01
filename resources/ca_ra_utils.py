@@ -64,6 +64,12 @@ from resources.convertutils import (
     str_to_bytes,
     subject_public_key_info_from_pubkey,
 )
+from resources.cryptoutils_bridge import (
+    compute_hash,
+    prepare_sha_alg_id,
+    sha_alg_name_to_oid,
+    validate_hash_alg_id,
+)
 from resources.data_objects import ExtraIssuingData, KARICertsAndKeys
 from resources.exceptions import (
     AddInfoNotAvailable,
@@ -85,10 +91,7 @@ from resources.exceptions import (
     UnsupportedVersion,
 )
 from resources.oid_mapping import (
-    compute_hash,
-    get_hash_from_oid,
     may_return_oid_to_name,
-    sha_alg_name_to_oid,
 )
 from resources.oidutils import CURVE_OID_2_NAME, id_KemBasedMac
 from resources.suiteenums import InvalidOneAsymKeyType, KeySaveType
@@ -154,7 +157,7 @@ def _prepare_witness_val(
     """
     witness = b""
     if hash_alg:
-        challenge_obj["owf"] = prepare_alg_ids.prepare_sha_alg_id(hash_alg or "sha256")
+        challenge_obj["owf"] = prepare_sha_alg_id(hash_alg or "sha256")
         num_bytes = (int(rand["int"])).to_bytes(4, "big")
         witness = compute_hash(hash_alg, num_bytes)
         logging.info("valid witness value: %s", witness.hex())
@@ -364,11 +367,7 @@ def validate_oob_cert_hash(  # noqa: D417 Missing argument descriptions in the d
     | Validate OOBCertHash | ${ca_cert} | ${oob_cert_hash} |
 
     """
-    hash_name = get_hash_from_oid(oob_cert_hash["hashAlg"]["algorithm"])
-
-    if hash_name is None:
-        raise BadAlg("Invalid hash algorithm inside the `OOBCertHash`")
-
+    hash_name = validate_hash_alg_id(oob_cert_hash["hashAlg"])
     sig = compute_hash(hash_name, encoder.encode(oob_cert_hash))
 
     if sig != oob_cert_hash["hashVal"].asOctets():
@@ -3154,9 +3153,8 @@ def _process_cert_hash_alg(
         logging.warning(entry["hashAlg"])
         if pvno != 3:
             raise BadCertId("Hash algorithm is set in CertConf message, but the version is not 3.")
-        # expected to be sha256 or similar,
-        # is ensured with the flag `only_hash=False`
-        tmp_hash_alg = get_hash_from_oid(entry["hashAlg"]["algorithm"], only_hash=False)
+        # must be sha256 or similar, not the OID of a signature algorithm.
+        tmp_hash_alg = validate_hash_alg_id(entry["hashAlg"])
     else:
         tmp_hash_alg = keyutils.get_digest_alg_for_cmp(issued_cert["tbsCertificate"]["signature"], ca_cert)
 

@@ -50,13 +50,17 @@ from resources import (
     utils,
 )
 from resources.convertutils import copy_asn1_certificate, ensure_is_kem_pub_key, str_to_bytes
+from resources.cryptoutils_bridge import (
+    compute_hash,
+    compute_pbkdf2_from_parameter,
+    get_hash_from_alg_id,
+    prepare_pbkdf2_alg_id,
+    sha_alg_name_to_oid,
+)
 from resources.exceptions import BadAsn1Data, InvalidKeyCombination
 from resources.oid_mapping import (
-    compute_hash,
     get_alg_oid_from_key_hash,
-    get_hash_from_oid,
     may_return_oid_to_name,
-    sha_alg_name_to_oid,
 )
 from resources.oidutils import (
     ECMQV_NAME_2_OID,
@@ -2065,7 +2069,7 @@ def prepare_password_recipient_info(  # noqa D417 undocumented-param
     if kdf_name == "pbkdf2":
         salt = params.get("salt") or os.urandom(32)
         salt = str_to_bytes(salt)
-        kdf_alg_id = prepare_alg_ids.prepare_pbkdf2_alg_id(
+        kdf_alg_id = prepare_pbkdf2_alg_id(
             salt=salt,
             iterations=int(params.get("iterations", 100000)),
             key_length=int(params.get("key_length", 32)),
@@ -2125,7 +2129,7 @@ def wrap_key_password_based_key_management_technique(
     :return: The wrapped (encrypted) AES key.
     """
     password = str_to_bytes(password)
-    derive_key = cryptoutils.compute_pbkdf2_from_parameter(parameters, key=password)
+    derive_key = compute_pbkdf2_from_parameter(parameters, key=password)
     logging.debug("Prepare PWRI - Derived Key: %s", derive_key.hex())
     return keywrap.aes_key_wrap(wrapping_key=derive_key, key_to_wrap=key_to_wrap)
 
@@ -2188,7 +2192,7 @@ def get_digest_from_key_hash(
         for x in PQ_SIG_PRE_HASH_NAME_2_OID:
             x: str
             if x.startswith(key.name):
-                hash_alg = get_hash_from_oid(PQ_SIG_PRE_HASH_NAME_2_OID[x], only_hash=True)
+                hash_alg = get_hash_from_alg_id(prepare_alg_ids.prepare_alg_id(x))
                 if hash_alg:
                     return hash_alg
                 raise ValueError(f"Could not find a valid hash algorithm for {key.name}.")

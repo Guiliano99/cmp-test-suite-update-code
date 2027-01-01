@@ -13,7 +13,7 @@ from pyasn1_alt_modules import rfc5280
 from resources.certbuildutils import build_certificate
 from resources.certutils import build_ocsp_response, parse_certificate
 from resources.keyutils import load_private_key_from_file
-from resources.oid_mapping import compute_hash
+from resources.cryptoutils_bridge import compute_hash
 from resources.utils import load_and_decode_pem_file
 from unit_tests.utils_for_test import convert_to_crypto_lib_cert
 

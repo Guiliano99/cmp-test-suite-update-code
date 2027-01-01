@@ -4,7 +4,9 @@
 
 import unittest
 
+from pyasn1_alt_modules import rfc8018, rfc9480
 from resources import cryptoutils
+from resources.cryptoutils_bridge import compute_pbmac1, prepare_pbmac1_parameters
 
 
 class TestCryptoUtils(unittest.TestCase):
@@ -19,7 +21,10 @@ class TestCryptoUtils(unittest.TestCase):
         WHEN the compute_pbmac1 function is called,
         THEN the result should be the expected MAC.
         """
-        mac = cryptoutils.compute_pbmac1(b"hello", b"key", hash_alg="sha512", salt=self.predefined_salt)
+        alg_id = rfc9480.AlgorithmIdentifier()
+        alg_id["algorithm"] = rfc8018.id_PBMAC1
+        alg_id["parameters"] = prepare_pbmac1_parameters(self.predefined_salt, 262144, hash_alg="sha512")
+        mac = compute_pbmac1(alg_id, password=b"key", data=b"hello")
         self.assertEqual(
             mac,
             b"\xc3\xe7\xe5S\xa9<mq(j\xda\x95\x11\x86\xf9\xae$l\x14\x84L\x89\xef\x10\xd21vZa\x1c\xf2\x04A\x9d\x940\x0e\x8f&\xd2\x1fDj=\xaf\xb8B\xc8\x99\xdc\xe2\x8cu\xef;9\xa4\xc2s\xcf\x1d\xcaR\xdc",

@@ -9,7 +9,7 @@ from mock_ca.mock_fun import CertDBEntry, CertificateDB, CertStateEnum
 from resources.asn1utils import encode_to_der
 from resources.certutils import cert_in_list, parse_certificate
 from resources.keyutils import load_private_key_from_file
-from resources.oid_mapping import compute_hash
+from resources.cryptoutils_bridge import compute_hash
 from resources.utils import load_and_decode_pem_file
 from unit_tests.utils_for_test import compare_pyasn1_objects
 

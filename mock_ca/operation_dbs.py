@@ -17,9 +17,9 @@ from pq_logic.keys.abstract_wrapper_keys import HybridKEMPrivateKey
 from resources.asn1utils import encode_to_der
 from resources.certutils import build_cert_chain_from_dir, parse_certificate
 from resources.convertutils import ensure_is_sign_key, str_to_bytes
+from resources.cryptoutils_bridge import compute_hash
 from resources.exceptions import BadConfig, BadRequest
 from resources.keyutils import load_private_key_from_file
-from resources.oid_mapping import compute_hash
 from resources.typingutils import ECDHPrivateKey, PrivateKey, SignKey
 from resources.utils import (
     is_certificate_and_key_set,

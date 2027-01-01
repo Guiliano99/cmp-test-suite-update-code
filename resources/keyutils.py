@@ -62,12 +62,12 @@ from pq_logic.keys.xwing import XWingPrivateKey
 from pq_logic.tmp_oids import COMPOSITE_SIG_OID_TO_NAME, id_rsa_kem_spki
 from resources import asn1utils, certutils, oid_mapping, prepare_alg_ids, typingutils, utils
 from resources.convertutils import str_to_bytes, subject_public_key_info_from_pubkey
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.exceptions import BadAlg, BadAsn1Data, BadCertTemplate, BadSigAlgID, InvalidKeyCombination, UnknownOID
 from resources.oid_mapping import (
     KEY_CLASS_MAPPING,
     get_curve_instance,
     get_digest_hash_alg_from_alg_id,
-    get_hash_from_oid,
     may_return_oid_to_name,
 )
 from resources.oidutils import (
@@ -747,8 +747,8 @@ def check_consistency_sig_alg_id_and_key(alg_id: rfc9480.AlgorithmIdentifier, ke
             )
 
     try:
-        hash_alg = get_hash_from_oid(alg_id["algorithm"], only_hash=True)
-    except ValueError as e:
+        hash_alg = get_hash_from_alg_id(alg_id)
+    except (BadAlg, BadAsn1Data) as e:
         raise BadSigAlgID("The algorithm identifier was not valid, and does not match the key.") from e
 
     if isinstance(key, (PQSignaturePublicKey, PQSignaturePrivateKey)):

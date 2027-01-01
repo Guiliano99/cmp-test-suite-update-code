@@ -35,6 +35,7 @@ from resources import (
     utils,
 )
 from resources.asn1_structures import CertProfileValueAsn1, PKIMessageTMP
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.exceptions import (
     BadAlg,
     BadAsn1Data,
@@ -47,9 +48,6 @@ from resources.exceptions import (
     BadValueBehavior,
     BodyRelevantError,
     CMPTestSuiteError,
-)
-from resources.oid_mapping import (
-    get_hash_from_oid,
 )
 from resources.oidutils import (
     ECDSA_SHA_OID_2_NAME,
@@ -761,10 +759,7 @@ def check_pkimessage_signature_protection(  # noqa D417 undocumented-param
     if check_sender_kid:
         validate_senderkid_for_cmp_protection(pki_message, must_be_protected=True)
 
-    alg_id = pki_message["header"]["protectionAlg"]["algorithm"]
-
-    hash_alg = get_hash_from_oid(alg_id)
-    hash_alg = None if hash_alg is None else hash_alg.split("-")[1]
+    hash_alg = get_hash_from_alg_id(prot_alg_id)
 
     index = find_right_cert_pos(pki_message["extraCerts"], data=encoded, signature=protection_value, hash_alg=hash_alg)
     if index == 0:

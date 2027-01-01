@@ -28,7 +28,7 @@ from resources.asn1utils import get_set_bitstring_names, is_bit_set
 from resources.certutils import _convert_to_crypto_lib_cert
 from resources.convertutils import ensure_is_sign_key, ensure_is_trad_sign_key
 from resources.cryptoutils import compute_aes_cbc
-from resources.oid_mapping import hash_name_to_instance
+from resources.cryptoutils_bridge import hash_name_to_instance
 from resources.typingutils import PrivateKey, PublicKey, SignKey, Strint, TradSignKey
 
 

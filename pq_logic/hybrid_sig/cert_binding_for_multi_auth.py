@@ -42,8 +42,9 @@ from resources import (
 )
 from resources.asn1utils import get_set_bitstring_names, try_decode_pyasn1
 from resources.convertutils import ensure_is_verify_key, pyasn1_time_obj_to_py_datetime
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.exceptions import BadAsn1Data, BadCertTemplate, BadPOP, BadTime
-from resources.oid_mapping import get_hash_from_oid, may_return_oid_to_name
+from resources.oid_mapping import may_return_oid_to_name
 from resources.typingutils import SignKey, Strint
 
 
@@ -126,8 +127,7 @@ def prepare_requester_certificate(  # noqa: D417 Missing argument descriptions i
     if hash_alg is None:
         # could be None for ed25519, ed448, and ML-DSA, SLH-DSA and maybe more in the
         # future.
-        oid = cert_a["tbsCertificate"]["signature"]["algorithm"]
-        hash_alg = get_hash_from_oid(oid, only_hash=True)
+        hash_alg = get_hash_from_alg_id(cert_a["tbsCertificate"]["signature"])
 
     if hash_alg is None:
         hash_alg = oid_mapping.get_digest_hash_alg_from_alg_id(cert_a["tbsCertificate"]["signature"])
@@ -394,7 +394,7 @@ def _get_hash_alg(hash_alg: Optional[str], cert_a: rfc9480.CMPCertificate) -> st
         return hash_alg
 
     alg_id = cert_a["tbsCertificate"]["signature"]
-    hash_alg = get_hash_from_oid(alg_id["algorithm"], only_hash=True)
+    hash_alg = get_hash_from_alg_id(alg_id)
     if hash_alg is not None:
         return hash_alg
 

@@ -29,7 +29,6 @@ from pyasn1_alt_modules import (
     rfc5990,
     rfc6664,
     rfc8017,
-    rfc8018,
     rfc9044,
     rfc9480,
     rfc9481,
@@ -41,12 +40,18 @@ from pq_logic.keys.composite_sig import CompositeSigPrivateKey
 from resources import convertutils, oid_mapping
 from resources.asn1_structures import KemBMParameterAsn1
 from resources.convertutils import str_to_bytes
-from resources.oid_mapping import hash_name_to_instance, sha_alg_name_to_oid
+from resources.cryptoutils_bridge import (
+    hash_name_to_instance,
+    prepare_pbkdf2_alg_id,
+    prepare_sha_alg_id,
+    sha_alg_name_to_oid,
+)
 from resources.oidutils import (
     AES_GMAC_NAME_2_OID,
     ALL_KNOWN_NAMES_2_OID,
     CURVE_NAMES_TO_INSTANCES,
     HKDF_NAME_2_OID,
+    HMAC_NAME_2_OID,
     KEY_WRAP_NAME_2_OID,
     RSASSA_PSS_OID_2_NAME,
     SYMMETRIC_ENCR_ALG_NAME_2_OID,
@@ -125,33 +130,6 @@ def get_all_supported_ecc_alg_ids() -> List[rfc9480.AlgorithmIdentifier]:
 
 
 # TODO: Update to use `otherSource` for salt. Allow two parameters for hash and recommendation checks.
-
-
-@not_keyword
-def prepare_pbkdf2_alg_id(salt: bytes, iterations: int = 100, key_length: int = 32, hash_alg: str = "sha256"):
-    """Prepare the `PBKDF2` AlgorithmIdentifier object for `PKIMessageTMP` protection.
-
-    :param salt: An optional salt for uniqueness. It can either be:
-        - A string starting with '0x' for hexadecimal values,
-        - A UTF-8 string, or
-        - If not provided, a random 16-byte salt is generated.
-    :param iterations: The number of iterations to be used for the key derivation function.
-                       Defaults to 100.
-    :param key_length: The desired length of the derived key in bytes. Defaults to 32-bytes.
-    :param hash_alg: The name of the hash algorithm to use with HMAC. Defaults to "sha256".
-    :return: Populated `PBKDF2` AlgorithmIdentifier object.
-    """
-    alg_id = rfc9480.AlgorithmIdentifier()
-    alg_id["algorithm"] = rfc8018.id_PBKDF2
-
-    pbkdf2_params = rfc8018.PBKDF2_params()
-    pbkdf2_params["salt"]["specified"] = univ.OctetString(salt)
-    pbkdf2_params["iterationCount"] = iterations
-    pbkdf2_params["keyLength"] = key_length
-    pbkdf2_params["prf"] = prepare_hmac_alg_id(hash_alg)
-
-    alg_id["parameters"] = pbkdf2_params
-    return alg_id
 
 
 def _prepare_hkdf(name: str, hash_alg: str = "sha256", fill_rand_params: bool = False) -> rfc9480.AlgorithmIdentifier:
@@ -310,28 +288,6 @@ def prepare_symmetric_encr_alg_id(
 ###############################
 
 
-@not_keyword
-def prepare_sha_alg_id(
-    hash_alg: str,
-    add_params_rand_val: bool = False,
-) -> rfc9480.AlgorithmIdentifier:
-    """Prepare an `AlgorithmIdentifier` for the specified SHA hash algorithm.
-
-    :param hash_alg: The name of the SHA hash algorithm (e.g., 'sha256', 'sha512').
-    :param add_params_rand_val: If True, adds a random value to the `parameters` field. Defaults to `False`.
-    (**MUST** be absent)
-    :return: An `AlgorithmIdentifier` object for the given SHA-family hash algorithm.
-    :raises ValueError: If the provided `hash_alg` is invalid.
-    """
-    hash_alg_oid = sha_alg_name_to_oid(hash_alg)
-
-    value = None
-    if not add_params_rand_val:
-        value = encoder.encode(univ.Null(""))
-
-    return prepare_alg_id(str(hash_alg_oid), value=value, fill_random_params=add_params_rand_val)
-
-
 ###############################
 # MAC AlgorithmIdentifier
 ###############################
@@ -350,7 +306,9 @@ def prepare_hmac_alg_id(
     :return: An `AlgorithmIdentifier` object for the given HMAC hash algorithm.
     :raises ValueError: If the provided `hash_alg` is invalid.
     """
-    hmac_alg_oid = sha_alg_name_to_oid(f"hmac-{hash_alg}")
+    hmac_alg_oid = HMAC_NAME_2_OID.get(f"hmac-{hash_alg.lower()}")
+    if hmac_alg_oid is None:
+        raise ValueError(f"Hash name is not supported: {hash_alg}")
     return prepare_alg_id(str(hmac_alg_oid), fill_random_params=add_params_rand_val)
 
 
@@ -414,32 +372,6 @@ def prepare_aes_gmac_prot_alg_id(
     gcm_params["nonce"] = univ.OctetString(nonce_bytes)
     oid = AES_GMAC_NAME_2_OID[protection_type]
     return prepare_alg_id(str(oid), value=gcm_params)
-
-
-@not_keyword
-def prepare_pbmac1_parameters(
-    salt: Optional[Union[bytes, str]] = None, iterations: int = 100, length: int = 32, hash_alg: str = "sha256"
-) -> rfc8018.PBMAC1_params:
-    """Prepare the PBMAC1 `rfc8018.PBMAC1_params` for `PKIMessageTMP` protection, using PBKDF2 with HMAC.
-
-    :param salt: An optional salt for uniqueness. It can either be:
-        - A string starting with '0x' for hexadecimal values,
-        - A UTF-8 string, or
-        - If not provided, a random 16-byte salt is generated.
-    :param iterations: The number of iterations to be used in the PBKDF2 key derivation function.
-                       Default is 100.
-    :param length: The desired length of the derived key in bytes. Default is 32 bytes.
-    :param hash_alg: The name of the hash algorithm to use with HMAC. Default is "sha256".
-    :return: Populated `rfc8018.PBMAC1_params` object.
-    """
-    salt = convertutils.str_to_bytes(salt or os.urandom(16))
-    outer_params = rfc8018.PBMAC1_params()
-    outer_params["keyDerivationFunc"] = prepare_pbkdf2_alg_id(
-        salt=salt, iterations=iterations, key_length=length, hash_alg=hash_alg
-    )
-    outer_params["messageAuthScheme"] = prepare_hmac_alg_id(hash_alg)
-
-    return outer_params
 
 
 @not_keyword
@@ -536,7 +468,7 @@ def _prepare_kem_based_mac_params(
     else:
         kdf_alg_id = prepare_kdf_alg_id(kdf_name=f"{kdf}", hash_alg=hash_alg)
 
-    mac_alg_id["algorithm"] = sha_alg_name_to_oid(f"hmac-{hash_alg}")
+    mac_alg_id["algorithm"] = prepare_hmac_alg_id(hash_alg)["algorithm"]
 
     param["kdf"] = kdf_alg_id
 
@@ -664,7 +596,9 @@ def prepare_rsa_pss_alg_id(
 
     oid = rfc9481.id_RSASSA_PSS
 
-    hash_algorithm = prepare_sha_alg_id(hash_alg, add_params_rand_val=add_params_rand_val)
+    hash_algorithm = prepare_sha_alg_id(hash_alg, in_rsa_params=True)
+    if add_params_rand_val:
+        hash_algorithm["parameters"] = univ.OctetString(os.urandom(16))
 
     hash_inst = hash_name_to_instance(hash_alg)
 

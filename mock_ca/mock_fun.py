@@ -23,6 +23,7 @@ from resources.cmputils import get_cmp_message_type
 from resources.compareutils import compare_pyasn1_names
 from resources.convertutils import copy_asn1_certificate, ensure_is_trad_sign_key
 from resources.copyasn1utils import copy_subject_public_key_info
+from resources.cryptoutils_bridge import compute_hash
 from resources.deprecatedutils import _sign_crl_builder
 from resources.exceptions import (
     BadCertId,
@@ -32,7 +33,6 @@ from resources.exceptions import (
     CertRevoked,
     TransactionIdInUse,
 )
-from resources.oid_mapping import compute_hash
 from resources.oidutils import id_KemBasedMac
 from resources.protectionutils import verify_kem_based_mac_protection
 from resources.typingutils import ECDHPrivateKey, PrivateKey, PublicKey, SignKey

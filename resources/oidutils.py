@@ -6,8 +6,8 @@
 # pylint: disable=invalid-name
 from typing import Dict
 
-from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptoutils_py.digestutils import sha_alg_name_to_oid
 from pkilint.itu.x520_name import (
     X520BusinessCategory,
     X520OrganizationIdentifier,
@@ -140,35 +140,11 @@ HMAC_NAME_2_OID = {v: k for k, v in HMAC_OID_2_NAME.items()}
 KMAC_OID_2_NAME = {rfc9481.id_KMACWithSHAKE128: "kmac-shake128", rfc9481.id_KMACWithSHAKE256: "kmac-shake256"}
 
 
-# Used for preparing Signature Protection of the PKIMessage.
-SHA2_OID_2_NAME = {
-    rfc8017.id_sha224: "sha224",
-    rfc8017.id_sha256: "sha256",
-    rfc8017.id_sha384: "sha384",
-    rfc8017.id_sha512: "sha512",
-}
-
-SHA2_NAME_2_OID = {v: k for k, v in SHA2_OID_2_NAME.items()}
-
-SHA_OID_2_NAME = {
-    rfc5480.id_sha1: "sha1",
-}
-SHA_OID_2_NAME.update(SHA2_OID_2_NAME)
-
-
-id_hash_algs = "2.16.840.1.101.3.4.2"  # pylint: disable=invalid-name
-
-
+# The names of the hash algorithms.
+SHA_OID_2_NAME = {sha_alg_name_to_oid(name): name for name in ("sha1", "sha224", "sha256", "sha384", "sha512")}
 SHA3_OID_2_NAME = {
-    univ.ObjectIdentifier(f"{id_hash_algs}.7"): "sha3_224",
-    univ.ObjectIdentifier(f"{id_hash_algs}.8"): "sha3_256",
-    univ.ObjectIdentifier(f"{id_hash_algs}.9"): "sha3_384",
-    univ.ObjectIdentifier(f"{id_hash_algs}.10"): "sha3_512",
-    univ.ObjectIdentifier(f"{id_hash_algs}.11"): "shake128",
-    univ.ObjectIdentifier(f"{id_hash_algs}.12"): "shake256",
+    sha_alg_name_to_oid(name): name for name in ("sha3_224", "sha3_256", "sha3_384", "sha3_512", "shake128", "shake256")
 }
-
-SHA3_NAME_2_OID = {v: k for k, v in SHA3_OID_2_NAME.items()}
 
 ECDSA_SHA3_OID_2_NAME = {
     rfc9688.id_ecdsa_with_sha3_224: "ecdsa-sha3_224",
@@ -210,20 +186,10 @@ AES_GCM_NAME_2_OID = {
 AES_GCM_OID_2_NAME = {v: k for k, v in AES_GCM_NAME_2_OID.items()}
 
 
-# map OIDs of signature algorithms to the names of the hash functions
-# used in the signature; this is needed to compute the certificate has for
-# certConfirm messages, since it must contain the hash of the certificate,
-# computed with the same algorithm as the one in the signature
-OID_HASH_MAP: Dict[univ.ObjectIdentifier, str] = {}
-OID_HASH_MAP.update(RSA_OID_2_NAME)
-OID_HASH_MAP.update(RSASSA_PSS_OID_2_NAME)
-OID_HASH_MAP.update(ECDSA_SHA_OID_2_NAME)
-OID_HASH_MAP.update(ECDSA_SHA3_OID_2_NAME)
-OID_HASH_MAP.update(HMAC_OID_2_NAME)
-OID_HASH_MAP.update(SHA_OID_2_NAME)
-OID_HASH_MAP.update(SHA3_OID_2_NAME)
-
-OID_HASH_NAME_2_OID = {v: k for k, v in OID_HASH_MAP.items()}
+# The names of the signature algorithms with a hash, such as "rsa-sha256".
+SIG_NAME_2_OID = {
+    v: k for k, v in {**RSA_OID_2_NAME, **RSASSA_PSS_OID_2_NAME, **ECDSA_OID_2_NAME}.items()
+}
 
 # Updating the main dictionary with RSA and ECDSA OIDs
 # to check quickly if a given OID is supported by the Test-Suite
@@ -284,25 +250,6 @@ SYMMETRIC_ENCR_ALG_OID_2_NAME = {}
 SYMMETRIC_ENCR_ALG_OID_2_NAME.update(AES_CBC_OID_2_NAME)
 
 SYMMETRIC_ENCR_ALG_NAME_2_OID = {v: k for k, v in SYMMETRIC_ENCR_ALG_OID_2_NAME.items()}
-
-# Used to get the hash instances with their respective names.
-# This is used to make it easier for users to parse and select hash algorithms by name.
-# These hash instances are typically used for signing purposes, computing message digests,
-# or for MAC (Message Authentication Code) protection algorithms such as HMAC.
-ALLOWED_HASH_TYPES = {
-    "sha1": hashes.SHA1(),
-    "sha224": hashes.SHA224(),
-    "sha256": hashes.SHA256(),
-    "sha384": hashes.SHA384(),
-    "sha512": hashes.SHA512(),
-    "shake128": hashes.SHAKE128(32),
-    "shake256": hashes.SHAKE256(64),
-    "sha3_224": hashes.SHA3_224(),
-    "sha3_256": hashes.SHA3_256(),
-    "sha3_384": hashes.SHA3_384(),
-    "sha3_512": hashes.SHA3_512(),
-}
-
 
 # Saves the supported curves to perform a lookup for key generation.
 CURVE_NAMES_TO_INSTANCES: Dict[str, ec.EllipticCurve] = {
@@ -674,7 +621,6 @@ KEY_WRAP_OID_2_NAME = {v: k for k, v in KEY_WRAP_NAME_2_OID.items()}
 # Update Maps
 # ###################
 
-OID_HASH_MAP.update(ML_DSA_OID_2_NAME)
 ALL_KNOWN_OIDS_2_NAME.update(ML_DSA_NAME_2_OID)
 
 

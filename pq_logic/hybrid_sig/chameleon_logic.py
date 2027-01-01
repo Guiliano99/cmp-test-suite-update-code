@@ -44,8 +44,8 @@ from resources.convertutils import (
     subject_public_key_info_from_pubkey,
 )
 from resources.copyasn1utils import copy_csr, copy_name, copy_validity
+from resources.cryptoutils_bridge import get_hash_from_alg_id
 from resources.exceptions import BadAltPOP, BadAsn1Data, BadCertTemplate
-from resources.oid_mapping import get_hash_from_oid
 from resources.typingutils import PublicKey, SignKey, VerifyKey
 
 
@@ -220,7 +220,7 @@ def build_chameleon_base_certificate(
     # validity periods of the Base Certificate and Delta Certificate be identical, or that if the
     # Delta Certificate is revoked, the Base Certificate must also be revoked.
 
-    hash_alg = hash_alg or get_hash_from_oid(delta_cert["tbsCertificate"]["signature"]["algorithm"], only_hash=True)
+    hash_alg = hash_alg or get_hash_from_alg_id(delta_cert["tbsCertificate"]["signature"])
 
     base_cert = rfc9480.CMPCertificate()
     base_cert["tbsCertificate"] = base_tbs_cert

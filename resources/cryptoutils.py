@@ -30,10 +30,9 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc3565, rfc8018, rfc9480, rfc9481
+from pyasn1_alt_modules import rfc3565, rfc9480, rfc9481
 from pyasn1_alt_modules.rfc5084 import GCMParameters
 from robot.api.deco import not_keyword
 from tinyec import registry
@@ -45,11 +44,11 @@ from pq_logic.keys.abstract_wrapper_keys import AbstractHybridRawPublicKey, KEMP
 from pq_logic.keys.composite_kem import CompositeKEMPrivateKey, CompositeKEMPublicKey
 from pq_logic.keys.composite_sig import CompositeSigPrivateKey, CompositeSigPublicKey
 from pq_logic.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncapKey
-from resources import convertutils, envdatautils, keyutils, oid_mapping
+from resources import convertutils, envdatautils, keyutils
 from resources.asn1_structures import KemCiphertextInfoAsn1
+from resources.cryptoutils_bridge import compute_hash, hash_name_to_instance
 from resources.data_objects import FixedSHAKE128, FixedSHAKE256
 from resources.exceptions import BadAlg, BadAsn1Data, InvalidKeyCombination
-from resources.oid_mapping import compute_hash, get_hash_from_oid, hash_name_to_instance
 from resources.oidutils import AES_CBC_OID_2_NAME, AES_GCM_OID_2_NAME, CURVE_2_COFACTORS, KM_KW_ALG
 from resources.typingutils import ECDHPrivateKey, ECDHPublicKey, SignKey, VerifyKey
 
@@ -318,82 +317,6 @@ def compute_kmac(hash_alg: str, key: bytes, data: bytes) -> bytes:
 
     logging.info("KMAC-%s Result: %s", hash_alg, digest.hex())
     return digest
-
-
-@not_keyword
-def compute_pbkdf2_from_parameter(parameters: rfc8018.PBKDF2_params, key: bytes) -> bytes:
-    """Compute the derived key using PBKDF2 based on the provided parameters.
-
-    :param parameters: PBKDF2 parameters object from RFC8018
-    :param key: The password or key to use in the derivation process
-    :return: The derived key as bytes
-    """
-    salt = parameters["salt"]["specified"].asOctets()
-    iterations = int(parameters["iterationCount"])
-    key_length = int(parameters["keyLength"])
-    prf_algorithm = parameters["prf"]["algorithm"]
-
-    alg_name = get_hash_from_oid(prf_algorithm, only_hash=True)
-
-    if alg_name is None:
-        raise BadAlg(f"Unsupported hash algorithm: {prf_algorithm}")
-
-    hash_alg_instance = hash_name_to_instance(alg_name)
-
-    kdf = PBKDF2HMAC(
-        algorithm=hash_alg_instance,
-        length=key_length,
-        salt=salt,
-        iterations=iterations,
-    )
-    derived_key = kdf.derive(key)
-    logging.info("Derived key: %s", derived_key)
-    return derived_key
-
-
-@not_keyword
-def compute_pbmac1(
-    data: bytes,
-    key: Union[str, bytes],
-    iterations: int = 262144,
-    salt: Optional[bytes] = None,
-    length: int = 32,
-    hash_alg: str = "sha256",
-    *,
-    mac_hash_alg: Optional[str] = None,
-) -> bytes:
-    """Compute HMAC for the given data using specified key.
-
-    :param length: Output length of PBKDF2.
-    :param iterations: Number of iterations for PBKDF2
-    :param data: Data to be hashed.
-    :param key: Key to use for the HMAC.
-    :param salt: Salt value for PBKDF2.
-    :param hash_alg: Optional name of the hash algorithm to use.
-    :param mac_hash_alg: Optional name of the hash algorithm to use for the `HMAC` algorithm.
-    Defaults to the same as `hash_alg`.
-    :return: The HMAC signature.
-    """
-    hash_alg_instance = hash_name_to_instance(hash_alg)
-
-    if isinstance(key, str):
-        key = key.encode("utf-8")
-
-    salt = salt or os.urandom(16)
-
-    # step 1, derive key
-    kdf = PBKDF2HMAC(
-        algorithm=hash_alg_instance,
-        length=length,
-        salt=salt,
-        iterations=iterations,
-    )
-    derived_key = kdf.derive(key)
-    logging.info("Derived key: %s", derived_key.hex())
-
-    signature = compute_hmac(key=derived_key, hash_alg=mac_hash_alg or hash_alg, data=data)
-    logging.info("Signature: %s", signature.hex())
-    return signature
 
 
 @not_keyword
@@ -675,7 +598,7 @@ def verify_signature(  # noqa D417 undocumented-param
         if isinstance(hash_alg, hashes.HashAlgorithm):
             pass
         elif hash_alg is not None:
-            hash_alg = oid_mapping.hash_name_to_instance(hash_alg)
+            hash_alg = hash_name_to_instance(hash_alg)
 
         _verify_trad_signature(
             public_key=public_key,  # type: ignore

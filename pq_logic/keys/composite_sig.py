@@ -30,8 +30,8 @@ from pq_logic.tmp_oids import (
     COMPOSITE_SIG_NAME_TO_OID,
     COMPOSITE_SIG_PREHASH_OID_2_HASH,
 )
+from resources.cryptoutils_bridge import hash_name_to_instance
 from resources.exceptions import InvalidKeyCombination
-from resources.oid_mapping import hash_name_to_instance
 from resources.typingutils import ECVerifyKey
 
 PREFIX = b"CompositeAlgorithmSignatures2025"

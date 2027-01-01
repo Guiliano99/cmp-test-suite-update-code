@@ -45,13 +45,13 @@ from resources import (
     convertutils,
     cryptoutils,
     keyutils,
-    oid_mapping,
     protectionutils,
     typingutils,
     utils,
 )
 from resources.asn1_structures import PKIMessageTMP
 from resources.convertutils import ensure_is_kem_pub_key, ensure_is_verify_key
+from resources.cryptoutils_bridge import get_hash_from_alg_id, hash_name_to_instance
 from resources.exceptions import (
     BadAsn1Data,
     BadKeyUsage,
@@ -61,7 +61,7 @@ from resources.exceptions import (
     SignerNotTrusted,
     UnknownOID,
 )
-from resources.oid_mapping import get_hash_from_oid, may_return_oid_to_name
+from resources.oid_mapping import may_return_oid_to_name
 from resources.oidutils import (
     CMP_EKU_OID_2_NAME,
     HYBRID_NAME_2_OID,
@@ -370,7 +370,7 @@ def check_is_cert_signer(cert: rfc9480.CMPCertificate, poss_issuer: rfc9480.CMPC
         return False
 
     public_key = load_public_key_from_cert(poss_issuer)
-    hash_alg = oid_mapping.get_hash_from_oid(cert["signatureAlgorithm"]["algorithm"], only_hash=True)
+    hash_alg = get_hash_from_alg_id(cert["signatureAlgorithm"])
 
     try:
         if cert["signatureAlgorithm"]["algorithm"] in RSASSA_PSS_OID_2_NAME:
@@ -1341,8 +1341,7 @@ def find_crl_signer_cert(  # noqa D417 undocumented-param
     crl_issuer = crl["tbsCertList"]["issuer"]
     crl_signature = crl["signature"].asOctets()
     crl_tbs = encoder.encode(crl["tbsCertList"])
-    hash_oid = crl["signatureAlgorithm"]["algorithm"]
-    hash_alg = get_hash_from_oid(hash_oid, only_hash=True)
+    hash_alg = get_hash_from_alg_id(crl["signatureAlgorithm"])
 
     for cert in certs:
         cert_subject = cert["tbsCertificate"]["subject"]
@@ -1470,7 +1469,7 @@ def create_ocsp_request(
         )
 
     builder = ocsp.OCSPRequestBuilder()
-    hash_instance = oid_mapping.hash_name_to_instance(hash_alg)
+    hash_instance = hash_name_to_instance(hash_alg)
     builder = builder.add_certificate(crypto_cert, crypto_ca_cert, hash_instance)
     req = builder.build()
     return req, ocsp_url
@@ -1722,7 +1721,7 @@ def build_ocsp_response(
     """
     crypto_ca_cert = _convert_to_crypto_lib_cert(ca_cert)
     builder = ocsp.OCSPResponseBuilder()
-    resp_hash_inst = oid_mapping.hash_name_to_instance(responder_hash_alg)
+    resp_hash_inst = hash_name_to_instance(responder_hash_alg)
 
     crypto_cert = _convert_to_crypto_lib_cert(cert)
     cert_status = _get_cert_status(status)
@@ -1758,7 +1757,7 @@ def build_ocsp_response(
         builder = builder.add_extension(x509.OCSPNonce(nonce), critical=False)
 
     if hash_alg is not None:
-        hash_inst = oid_mapping.hash_name_to_instance(hash_alg)
+        hash_inst = hash_name_to_instance(hash_alg)
     else:
         hash_inst = None
 
