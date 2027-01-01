@@ -462,9 +462,11 @@ def _prepare_mac_alg_id(protection: str, **params) -> rfc9480.AlgorithmIdentifie
 
     if protection_type == ProtectionAlgorithm.DH:
         mac_alg = params.get("mac_alg", "hmac")
+        # KMAC256 needs a key of 32 bytes, which SHA-1 does not give.
+        default_hash = "sha256" if mac_alg in ("kmac", "kmac-shake256") else "sha1"
         return prepare_mac_alg_id(
             "dh_based_mac",
-            hash_alg=params.get("hash_alg", "sha1"),
+            hash_alg=params.get("hash_alg", default_hash),
             mac_alg=mac_alg,
             salt=salt if mac_alg.startswith("aes") else None,
         )
@@ -604,7 +606,8 @@ def protect_pkimessage(  # noqa: D417
     ---------
         - `pki_message`: The PKIMessage to protect, which must have a populated body.
         - `protection`: The type of protection to apply (e.g., "signature", "pbmac1", "aes-gmac").
-        - `password`: Shared secret for MAC-based protection, if applicable.
+        - `password`: Shared secret for MAC-based protection, if applicable. AES-GMAC needs exactly 16, 24 or 32 bytes,
+        as the algorithm names it ("aes-gmac" is AES-256, so 32 bytes).
         - `private_key`: Cryptographic private key for signing or DH-based MAC protection.
         - `cert`: A certificate (or path to one) used for signing the PKIMessage,
             and patching of the `sender` and `senderKID` field, if allowed.
@@ -621,7 +624,7 @@ def protect_pkimessage(  # noqa: D417
         - `salt` (str, bytes): The salt value for key derivation functions (KDF).
             If given as a string, it will be converted to bytes using UTF-8 encoding unless it begins with "0x",
             in which case it is treated as a hexadecimal string.
-        - `iterations` (int, str): Number of iterations for the KDF function.
+        - `iterations` (int, str): Number of iterations for the KDF function. PasswordBasedMac needs 100 to 1000000.
         - `length` (int): Length of the derived key for KDF output.
         - `hash_alg` (str): Hashing algorithm name (e.g., "sha256") used for signature or MAC generation.
         - `do_patch` (bool): Indicate if the sender and senderKID field are patched for signature-based protection,

@@ -60,6 +60,19 @@ class TestDHBasedMAC(unittest.TestCase):
         compute_mac_from_alg_id(key=self.dhmac_ss, alg_id=alg_id, data=self.data)
 
 
+    def test_protect_pkimessage_dh_based_mac_default_hash(self):
+        """
+        GIVEN a PKIMessage, a shared secret and the MACs which DHBasedMac can use.
+        WHEN the PKIMessage is protected without a hash algorithm,
+        THEN the protection is valid.
+        """
+        key = load_private_key_from_file("./data/keys/private-key-ecdsa.pem")
+        for mac_alg in ("hmac", "kmac", "kmac-shake128", "kmac-shake256", "aes256_gmac"):
+            with self.subTest(mac_alg=mac_alg):
+                pki_message = build_ir_from_key(key)
+                prot_msg = protect_pkimessage(pki_message, "dh", shared_secret=b"Z" * 32, mac_alg=mac_alg)
+                verify_pkimessage_protection(prot_msg, shared_secret=b"Z" * 32)
+
     def test_verify_pkimessage_dh_based_mac(self):
         """
         GIVEN a PKIMessage with a DHBasedMAC protection.

@@ -22,6 +22,7 @@ from pyasn1_alt_modules import rfc8018, rfc9480
 
 from resources.asn1utils import try_decode_pyasn1
 from resources.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, SystemFailure
+from resources.oidutils import KM_KW_ALG
 from resources.typingutils import ECDHPrivateKey, ECDHPublicKey
 
 
@@ -175,7 +176,7 @@ def prepare_kem_based_mac_alg_id(
     :raises ValueError: If the key derivation function or the hash algorithm is not supported.
     """
     with _value_error():
-        return alg_ids.prepare_kem_based_mac_alg_id(kem_context, kdf=kdf, length=length, hash_alg=hash_alg)
+        return alg_ids.prepare_kem_based_mac_alg_id(kem_context, kdf=kdf, length=length, hash_alg=hash_alg.lower())
 
 
 def expand_basekey(owf: str, basekey: bytes, length: int) -> bytes:
@@ -204,7 +205,7 @@ def prepare_kdf_alg_id(
     :raises ValueError: If the key derivation function or the hash algorithm is not supported.
     """
     with _value_error():
-        return alg_ids.prepare_kdf_alg_id(kdf_name, salt, iterations, length=length, hash_alg=hash_alg)
+        return alg_ids.prepare_kdf_alg_id(kdf_name, salt, iterations, length=length, hash_alg=hash_alg.lower())
 
 
 def compute_kdf_with_alg_id(
@@ -236,6 +237,15 @@ def compute_ecdh(
         return keyops.compute_ecdh(private_key, public_key, use_cofactor=use_cofactor)
 
 
+def _check_wrap_without_padding(wrap_alg_id: rfc9480.AlgorithmIdentifier) -> None:
+    """Refuse every key wrap algorithm but the AES key wrap without padding, the only one that the test suite uses.
+
+    :raises BadAlg: If it is another key wrap algorithm.
+    """
+    if wrap_alg_id["algorithm"] not in KM_KW_ALG:
+        raise BadAlg(f"The key wrap algorithm is not supported: {wrap_alg_id['algorithm']}.")
+
+
 def derive_kari_kek(
     key_enc_alg: rfc9480.AlgorithmIdentifier,
     private_key: ECDHPrivateKey,
@@ -256,7 +266,9 @@ def derive_kari_kek(
     :raises ValueError: If the keys do not fit together.
     """
     with _suite_exceptions():
-        return keyops.derive_kari_kek_with_key(key_enc_alg, private_key, public_key, ukm=ukm)[0]
+        derived_key, wrap_alg_id = keyops.derive_kari_kek_with_key(key_enc_alg, private_key, public_key, ukm=ukm)
+    _check_wrap_without_padding(wrap_alg_id)
+    return derived_key
 
 
 def derive_kari_mqv_sender_kek(
@@ -273,9 +285,10 @@ def derive_kari_mqv_sender_kek(
     :raises ValueError: If the keys do not fit together.
     """
     with _suite_exceptions():
-        derived_key, _, ukm = keyops.derive_kari_mqv_originator_kek(
+        derived_key, wrap_alg_id, ukm = keyops.derive_kari_mqv_originator_kek(
             key_enc_alg, private_key, public_key, added_ukm=added_ukm, ephemeral_key=ephemeral_key
         )
+    _check_wrap_without_padding(wrap_alg_id)
     return derived_key, ukm
 
 

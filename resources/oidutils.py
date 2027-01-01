@@ -22,7 +22,6 @@ from pyasn1.type import univ
 from pyasn1_alt_modules import (
     rfc3370,
     rfc3565,
-    rfc5084,
     rfc5280,
     rfc5480,
     rfc5639,
@@ -176,14 +175,6 @@ AES_CBC_NAME_2_OID = {
 }
 
 AES_CBC_OID_2_NAME = {v: k for k, v in AES_CBC_NAME_2_OID.items()}
-
-AES_GCM_NAME_2_OID = {
-    "aes128_gcm": rfc5084.id_aes128_GCM,
-    "aes192_gcm": rfc5084.id_aes192_GCM,
-    "aes256_gcm": rfc5084.id_aes256_GCM,
-}
-
-AES_GCM_OID_2_NAME = {v: k for k, v in AES_GCM_NAME_2_OID.items()}
 
 
 # The names of the signature algorithms with a hash, such as "rsa-sha256".

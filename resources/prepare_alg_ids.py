@@ -135,7 +135,7 @@ def prepare_kdf_alg_id(  # noqa D417 undocumented-param
 
     Arguments:
     ---------
-        - `kdf_name`: The name of the KDF algorithm (e.g., "hkdf-sha256", "kdf2-sha256", "kdf3-sha256").
+        - `kdf_name`: The name of the KDF algorithm ("hkdf", "kdf2", "kdf3" or "pbkdf2").
         - `fill_rand_params`: Whether to fill the parameters field of the HKDF,KDF2,KDF3, AlgorithmIdentifier with
         random bytes. Defaults to `False`. (**MUST** be absent).
         - `salt`: The salt value for the KDF operation. Defaults to `None`.
@@ -226,11 +226,6 @@ def prepare_symmetric_encr_alg_id(
 
 ###############################
 # Hash AlgorithmIdentifier
-###############################
-
-
-###############################
-# KEM AlgorithmIdentifier
 ###############################
 
 

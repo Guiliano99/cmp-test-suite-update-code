@@ -972,6 +972,9 @@ def _compute_kari_sender(
             ukm=ukm,
         )
 
+    if use_cofactor and not isinstance(public_key, EllipticCurvePublicKey):
+        raise NotImplementedError("Cofactor multiplication is not supported for X25519 and X448 keys.")
+
     oid = _get_kari_oid(public_key=public_key, use_mvq=False, use_cofactor=use_cofactor, hash_alg=hash_alg)
     k = derive_kari_kek(prepare_key_agreement_alg_id(oid, key_wrap_oid), sender_key, public_key, ukm=ukm)
 
