@@ -36,8 +36,7 @@ from resources import (
 )
 from resources.asn1_structures import ChallengeASN1, PKIMessageTMP
 from resources.convertutils import str_to_bytes
-from resources.cryptoutils import compute_aes_cbc, perform_ecdh
-from resources.cryptoutils_bridge import expand_basekey
+from resources.cryptoutils_bridge import compute_ecdh, decrypt_aes_cbc, expand_basekey
 from resources.exceptions import BadAsn1Data, BadRequest, InvalidKeyCombination
 from resources.typingutils import ECDHPrivateKey, ECDHPublicKey, EnvDataPrivateKey, PrivateKey, Strint
 
@@ -430,9 +429,7 @@ def _may_get_kari_public_key(
 
         if pki_message["extraCerts"][1].isValue:
             tmp = pki_message["extraCerts"][1]
-            loaded_key = keyutils.load_public_key_from_spki(
-                tmp["tbsCertificate"]["subjectPublicKeyInfo"]
-            )
+            loaded_key = keyutils.load_public_key_from_spki(tmp["tbsCertificate"]["subjectPublicKeyInfo"])
             if type(loaded_key) is type(ee_key.public_key()):
                 return loaded_key  # type: ignore
         raise ValueError(
@@ -675,7 +672,7 @@ def process_simple_challenge(
     if isinstance(ee_key, ECDHPrivateKey):
         if ca_pub_key is None:
             raise ValueError("The CA public key is required for ECDH key exchange.")
-        ss = perform_ecdh(ee_key, ca_pub_key)
+        ss = compute_ecdh(ee_key, ca_pub_key)
         ss = expand_basekey("sha256", ss, length=32)
         logging.debug("ECDH Challenge computed shared secret: %s", ss.hex())
     elif is_kem_private_key(ee_key):
@@ -685,7 +682,7 @@ def process_simple_challenge(
             f"The private key type is not supported, for processing the challenge.: {type(ee_key).__name__}"
         )
 
-    rand_data = compute_aes_cbc(key=ss, data=challenge_val, iv=str_to_bytes(iv), decrypt=True)
+    rand_data = decrypt_aes_cbc(key=ss, iv=str_to_bytes(iv), data=challenge_val)
     rand_obj, rest = decoder.decode(rand_data, asn1Spec=rfc9480.Rand())
     if rest:
         raise BadAsn1Data("Rand")
@@ -704,7 +701,7 @@ def _compute_ss(client_key: ECDHPrivateKey, ca_cert: rfc9480.CMPCertificate) -> 
     pub_key = certutils.load_public_key_from_cert(ca_cert)  # type: ignore
     pub_key: ECDHPublicKey
     if isinstance(client_key, ECDHPrivateKey):
-        return perform_ecdh(client_key, pub_key)  # type: ignore
+        return compute_ecdh(client_key, pub_key)  # type: ignore
 
     raise ValueError(f"The provided public key type is not expected: {type(client_key).__name__}")
 

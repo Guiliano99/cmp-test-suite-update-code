@@ -24,7 +24,6 @@ from pyasn1.type import tag, univ
 from pyasn1.type.base import Asn1Item
 from pyasn1_alt_modules import (
     rfc5480,
-    rfc5990,
     rfc6664,
     rfc8017,
     rfc9480,
@@ -34,18 +33,15 @@ from pyasn1_alt_modules import (
 from robot.api.deco import keyword, not_keyword
 
 from pq_logic.keys.composite_sig import CompositeSigPrivateKey
-from resources import oid_mapping
+from resources import cryptoutils_bridge, oid_mapping
 from resources.convertutils import str_to_bytes
 from resources.cryptoutils_bridge import (
     hash_name_to_instance,
-    prepare_pbkdf2_alg_id,
     prepare_sha_alg_id,
-    sha_alg_name_to_oid,
 )
 from resources.oidutils import (
     ALL_KNOWN_NAMES_2_OID,
     CURVE_NAMES_TO_INSTANCES,
-    HKDF_NAME_2_OID,
     KEY_WRAP_NAME_2_OID,
     RSASSA_PSS_OID_2_NAME,
     SYMMETRIC_ENCR_ALG_NAME_2_OID,
@@ -125,49 +121,6 @@ def get_all_supported_ecc_alg_ids() -> List[rfc9480.AlgorithmIdentifier]:
 # TODO: Update to use `otherSource` for salt. Allow two parameters for hash and recommendation checks.
 
 
-def _prepare_hkdf(name: str, hash_alg: str = "sha256", fill_rand_params: bool = False) -> rfc9480.AlgorithmIdentifier:
-    """Prepare an AlgorithmIdentifier for the specified HKDF algorithm.
-
-    :param name: The name of the HKDF algorithm (e.g., "hkdf-sha256", "hkdf-sha384", "hkdf-sha512").
-    :param fill_rand_params: If True, assign a random 32-byte value (MUST be absent).
-    :return: The populated An AlgorithmIdentifier object.
-    """
-    name = name + "-" + hash_alg
-    kdf_oid = HKDF_NAME_2_OID[name]
-    kdf = rfc9480.AlgorithmIdentifier()
-    kdf["algorithm"] = kdf_oid
-    if fill_rand_params:
-        kdf["parameters"] = os.urandom(32)
-    return kdf
-
-
-def _prepare_ansi_x9_kdf(
-    name: str, hash_alg: str = "sha256", fill_rand_params: bool = False
-) -> rfc9480.AlgorithmIdentifier:
-    """Prepare an AlgorithmIdentifier for the specified ANSI X9.63 KDF algorithm.
-
-    :param name: The name of the ANSI X9.63 KDF algorithm (e.g., "kdf2", "kdf3").
-    :param hash_alg: The hash algorithm to use for the KDF (e.g., "sha256").
-    :param fill_rand_params: If True, assign a random 32-byte value to the parameters filed.
-    (**MUST** be absent).
-    :return: The populated `AlgorithmIdentifier` object.
-    """
-    kdf = rfc9480.AlgorithmIdentifier()
-
-    if name == "kdf2":
-        kdf["algorithm"] = rfc5990.id_kdf_kdf2
-    else:
-        kdf["algorithm"] = rfc5990.id_kdf_kdf3
-
-    if fill_rand_params:
-        kdf["parameters"] = os.urandom(32)
-    else:
-        kdf["parameters"] = rfc5990.AlgorithmIdentifier()
-        kdf["parameters"]["algorithm"] = sha_alg_name_to_oid(hash_alg)
-
-    return kdf
-
-
 @keyword(name="Prepare KDF AlgorithmIdentifier")
 def prepare_kdf_alg_id(  # noqa D417 undocumented-param
     kdf_name: str,
@@ -207,18 +160,13 @@ def prepare_kdf_alg_id(  # noqa D417 undocumented-param
     | ${kdf_alg_id} = | Prepare KDF AlgorithmIdentifier | pbkdf2 | salt=0x12345678 | iterations=1000 |
 
     """
-    if kdf_name == "hkdf":
-        return _prepare_hkdf(name=kdf_name, hash_alg=hash_alg, fill_rand_params=fill_rand_params)
-    if kdf_name.startswith("kdf"):
-        return _prepare_ansi_x9_kdf(name=kdf_name, hash_alg=hash_alg, fill_rand_params=fill_rand_params)
-    if kdf_name.startswith("pbkdf2"):
-        if salt is None:
-            salt = os.urandom(32)
-
-        salt = str_to_bytes(salt)
-        return prepare_pbkdf2_alg_id(salt=salt, iterations=int(iterations), key_length=int(length), hash_alg=hash_alg)
-
-    raise ValueError(f"Unsupported KDF algorithm: {kdf_name}. Supported are 'hkdf', 'kdf2', 'kdf3', 'pbkdf2'.")
+    salt = None if salt is None else str_to_bytes(salt)
+    kdf_alg_id = cryptoutils_bridge.prepare_kdf_alg_id(
+        kdf_name, salt, int(iterations), length=int(length), hash_alg=hash_alg
+    )
+    if fill_rand_params and kdf_name != "pbkdf2":
+        kdf_alg_id["parameters"] = os.urandom(32)
+    return kdf_alg_id
 
 
 @not_keyword
@@ -284,52 +232,6 @@ def prepare_symmetric_encr_alg_id(
 ###############################
 # KEM AlgorithmIdentifier
 ###############################
-
-
-def _prepare_rsa_kem_alg_id(hash_kdf: str = "sha384", key_length: int = 384) -> rfc9480.AlgorithmIdentifier:
-    """Prepare an `AlgorithmIdentifier` for RSA-KEM with associated parameters.
-
-    :param hash_kdf: Hash name for the KDF (e.g., "sha384").
-    :param key_length: Key length in bits.
-    :return: AlgorithmIdentifier for RSA-KEM.
-    """
-    rsa_kem = rfc9480.AlgorithmIdentifier()
-    rsa_kem["algorithm"] = rfc5990.id_kem_rsa
-    rsa_kem["parameters"] = rfc5990.RsaKemParameters()
-
-    kdf_alg_id = rfc5990.KeyDerivationFunction()
-    kdf_alg_id["parameters"] = sha_alg_name_to_oid(hash_kdf)
-    rsa_kem["parameters"]["keyDerivationFunction"] = kdf_alg_id
-
-    rsa_kem["parameters"]["keyLength"] = univ.Integer(key_length)
-    return rsa_kem
-
-
-def _prepare_aes_wrap_alg_id(name: str) -> rfc9480.AlgorithmIdentifier:
-    """Prepare an AlgorithmIdentifier for AES wrap.
-
-    :param name: Name of the AES wrap algorithm (e.g., "aes256-wrap").
-    :return: AlgorithmIdentifier for AES wrap.
-    """
-    aes_wrap = rfc9480.AlgorithmIdentifier()
-    aes_wrap["algorithm"] = KEY_WRAP_NAME_2_OID[name]
-    return aes_wrap
-
-
-def _prepare_gen_hybrid_param(aes_wrap: str = "aes256-wrap") -> rfc9480.AlgorithmIdentifier:
-    """Prepare a GenericHybridParameters combining RSA-KEM and AES wrap.
-
-    :param aes_wrap: Name of the AES wrap algorithm (default: "aes256_wrap").
-    :return: AlgorithmIdentifier for GenericHybridParameters.
-    """
-    hybrid_param = rfc9480.AlgorithmIdentifier()
-    hybrid_param["algorithm"] = rfc5990.id_kem_rsa
-    hybrid_param["parameters"] = rfc5990.GenericHybridParameters()
-
-    hybrid_param["parameters"]["kem"] = _prepare_rsa_kem_alg_id()
-    hybrid_param["parameters"]["dem"] = _prepare_aes_wrap_alg_id(aes_wrap)
-
-    return hybrid_param
 
 
 ###############################

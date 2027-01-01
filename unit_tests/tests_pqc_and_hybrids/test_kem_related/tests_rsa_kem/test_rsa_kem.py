@@ -8,10 +8,10 @@ import unittest
 from typing import Tuple
 
 from cryptography.hazmat.primitives import serialization
+from cryptoutils_py.primitives import compute_kdf3
 
 from pq_logic.kem_mechanism import RSAKem
 
-from resources.cryptoutils import compute_ansi_x9_63_kdf
 from resources.keyutils import generate_key, load_private_key_from_file
 
 
@@ -39,14 +39,13 @@ def _perform_rsa_kem_encapsulate(public_key, z_value, ss_len: int = 16) -> Tuple
     c = pow(z_value, e, n)
     ct = i2osp(c, n_len)
     Z = i2osp(z_value, n_len)
-    SS = compute_ansi_x9_63_kdf(Z, ss_len, hash_alg="sha256", other_info=b"", use_version_2=False)
+    SS = compute_kdf3("sha256", Z, ss_len)
     return SS, ct
 
 def _perform_rsa_kem_decapsulation(private_key, ct: bytes, ss_len: int = 16) -> bytes:
     """Perform RSA-KEM decapsulation."""
     Z = RSAKem().decaps(private_key, ct)
-    SS = compute_ansi_x9_63_kdf(Z, ss_len, hash_alg="sha256", other_info=b"",
-                                use_version_2=False)
+    SS = compute_kdf3("sha256", Z, ss_len)
     return SS
 
 def rsa_kem_encapsulate(public_key, ss_len: int = 32) -> Tuple[bytes, bytes]:

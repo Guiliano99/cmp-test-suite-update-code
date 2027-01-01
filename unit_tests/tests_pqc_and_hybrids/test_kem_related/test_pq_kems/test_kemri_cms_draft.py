@@ -5,12 +5,12 @@
 import logging
 import unittest
 from cryptography import x509
+from cryptoutils_py.mechanisms import decrypt_content_with_alg_id
 from pyasn1.codec.der import decoder, encoder
 from pyasn1_alt_modules import rfc5652, rfc5083, rfc9629, rfc5958
 
 from pq_logic.keys.kem_keys import MLKEMPrivateKey
 from resources.ca_kga_logic import process_kem_recip_info
-from resources.cryptoutils import decrypt_data_with_alg_id
 from resources.utils import decode_pem_string
 
 
@@ -58,14 +58,7 @@ def _decrypt_auth_enveloped(data: bytes, recip_priv_key: MLKEMPrivateKey) -> byt
     alg_id = enc_content["contentEncryptionAlgorithm"]
     ciphertext = enc_content["encryptedContent"].asOctets()
 
-    return decrypt_data_with_alg_id(alg_id=alg_id,
-                                    key=cek,
-                                    data=ciphertext,
-                                    mac=mac,
-                                    auth_attrs=auth_attrs,
-                                    # is not set correctly inside the RFC.
-                                    allow_bad_gcm_size=True,
-                                    )
+    return decrypt_content_with_alg_id(alg_id, cek, ciphertext, tag=mac, aad=auth_attrs)
 
 env_data = b"""\
 -----BEGIN CMS-----

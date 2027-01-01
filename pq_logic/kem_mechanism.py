@@ -13,58 +13,12 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa, x448, x25519
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptoutils_py.primitives import compute_kdf3
 
-from resources.cryptoutils_bridge import hash_name_to_instance
+from resources.cryptoutils_bridge import compute_ecdh, hash_name_to_instance
 from resources.typingutils import ECDHPrivateKey, ECDHPublicKey
 
 # TODO refactor to add trad wrapper classes for better support and cleaner code.
-
-
-def _perform_ecdh(private_key: ECDHPrivateKey, public_key: ECDHPublicKey) -> bytes:
-    """Derive a shared secret using Elliptic Curve Diffie-Hellman (ECDH) key exchange.
-
-    Supports `ec`, `x25519`, and `x448` curves.
-
-    :param private_key: The private key for generating the shared secret.
-    :param public_key: The public key to perform the exchange with.
-    :return: The derived shared secret as bytes.
-    :raises ValueError: If `public_key` or `private_key` are not compatible.
-    """
-    if isinstance(private_key, ec.EllipticCurvePrivateKey) and isinstance(public_key, ec.EllipticCurvePublicKey):
-        return private_key.exchange(ec.ECDH(), public_key)
-
-    if isinstance(private_key, x25519.X25519PrivateKey) and isinstance(public_key, x25519.X25519PublicKey):
-        return private_key.exchange(public_key)
-
-    if isinstance(private_key, x448.X448PrivateKey) and isinstance(public_key, x448.X448PublicKey):
-        return private_key.exchange(public_key)
-
-    raise ValueError(
-        f"Incompatible key types for ECDH key exchange: "
-        f"private_key is {type(private_key).__name__}, "
-        f"public_key is {type(public_key).__name__}"
-    )
-
-
-def _compute_kdf3(shared_secret: bytes, key_length: int) -> bytes:
-    """Compute the KDF3 with sha256 for RSA-KEM.
-
-    :param shared_secret: The shared secret as bytes.
-    :param key_length: The desired length of the key.
-    :return: The derived key as bytes.
-    """
-    hash_algorithm = hash_name_to_instance("sha256")
-    hasher = hashes.Hash(hash_algorithm)
-    counter = 1
-    keying_material = b""
-    while len(keying_material) < key_length:
-        counter_bytes = counter.to_bytes(4, byteorder="big")
-        hasher.update(counter_bytes + shared_secret)
-        keying_material += hasher.finalize()
-        hasher = hashes.Hash(hash_algorithm)
-        counter += 1
-
-    return keying_material[:key_length]
 
 
 class ECDHKEM:
@@ -116,7 +70,7 @@ class ECDHKEM:
         if not self.private_key:
             self.private_key = self.generate_matching_private_key(public_key)
 
-        shared_secret = _perform_ecdh(self.private_key, public_key)
+        shared_secret = compute_ecdh(self.private_key, public_key)
         ephemeral_public_key = self.private_key.public_key()
         return shared_secret, ECDHKEM.encode_public_key(ephemeral_public_key)
 
@@ -148,7 +102,7 @@ class ECDHKEM:
         if self.private_key is None:
             raise ValueError("Private key is not set for decapsulation.")
 
-        return _perform_ecdh(self.private_key, enc_pub_key)
+        return compute_ecdh(self.private_key, enc_pub_key)
 
 
 KEY_TYPE_TO_ID = {
@@ -355,7 +309,7 @@ class RSAKem:
         z_bytes = _i2osp(shared_secret, n_len)
         if self.length is None:
             return z_bytes, ct
-        ss = _compute_kdf3(z_bytes, self.length)
+        ss = compute_kdf3("sha256", z_bytes, self.length)
         return ss, ct
 
     def decaps(self, private_key: rsa.RSAPrivateKey, ct_or_public_data: bytes) -> bytes:
@@ -386,7 +340,7 @@ class RSAKem:
         if self.length is None:
             return z_bytes
 
-        return _compute_kdf3(z_bytes, self.length)
+        return compute_kdf3("sha256", z_bytes, self.length)
 
 
 class RSAOaepKem:

@@ -9,14 +9,13 @@ import os
 from typing import Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives import padding as aes_padding
 from cryptography.hazmat.primitives.asymmetric import ed448, ed25519, x448, x25519
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from robot.api.deco import not_keyword
 
 from pq_logic.keys.abstract_wrapper_keys import PQPrivateKey
 from pq_logic.keys.xwing import XWingPrivateKey
+from resources.cryptoutils_bridge import decrypt_aes_cbc, encrypt_aes_cbc
 
 RawKeyType = Union[
     ed25519.Ed25519PrivateKey,
@@ -26,38 +25,6 @@ RawKeyType = Union[
     XWingPrivateKey,
     PQPrivateKey,
 ]
-
-
-def compute_aes_cbc(key: bytes, data: bytes, iv: bytes, decrypt: bool = True) -> bytes:
-    """Perform AES encryption or decryption in CBC mode.
-
-    :param key: The AES key to be used for encryption/decryption.
-    :param data: The plaintext (for encryption) or ciphertext (for decryption).
-    :param iv: The initialization vector (IV) to be used in CBC mode.
-    :param decrypt: A boolean indicating whether to decrypt (True) or encrypt (False).
-    :return: The encrypted or decrypted data as bytes.
-    :raises ValueError: If the key size is invalid or the input data is not a multiple of the block size.
-    """
-    if len(iv) != 16:
-        raise ValueError("IV must be 16 bytes long for AES-CBC.")
-
-    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
-
-    if decrypt:
-        decryptor = cipher.decryptor()
-        decrypted_data = decryptor.update(data) + decryptor.finalize()
-
-        # Remove padding after decryption
-        unpadder = aes_padding.PKCS7(algorithms.AES.block_size).unpadder()  # type: ignore
-        unpadded_data = unpadder.update(decrypted_data) + unpadder.finalize()
-        return unpadded_data
-
-    # Apply padding before encryption
-    padder = aes_padding.PKCS7(algorithms.AES.block_size).padder()  # type: ignore
-    padded_data = padder.update(data) + padder.finalize()
-
-    encryptor = cipher.encryptor()
-    return encryptor.update(padded_data) + encryptor.finalize()
 
 
 supported_keys = [
@@ -170,6 +137,7 @@ def derive_and_encrypt_key(
     )
     enc_key = kdf.derive(password.encode("utf-8"))
 
-    enc_data = compute_aes_cbc(key=enc_key, data=data, iv=iv, decrypt=decrypt)
+    if decrypt:
+        return decrypt_aes_cbc(key=enc_key, iv=iv, data=data), iv
 
-    return enc_data, iv
+    return encrypt_aes_cbc(key=enc_key, iv=iv, data=data), iv

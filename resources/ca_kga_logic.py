@@ -22,7 +22,6 @@ from pyasn1_alt_modules import (
     rfc4055,
     rfc5280,
     rfc5652,
-    rfc5753,
     rfc5958,
     rfc8018,
     rfc9480,
@@ -44,19 +43,21 @@ from resources import (
     checkutils,
     cmputils,
     compareutils,
-    cryptoutils,
     envdatautils,
     keyutils,
     protectionutils,
     utils,
 )
 from resources.asn1_structures import PKIMessageTMP
-from resources.asn1utils import try_decode_pyasn1
 from resources.convertutils import str_to_bytes
 from resources.cryptoutils_bridge import (
     compute_hash,
+    compute_kdf_with_alg_id,
     compute_pbkdf2_from_parameter,
+    decrypt_aes_cbc,
+    derive_kari_kek,
     get_hash_from_alg_id,
+    prepare_cmsori_for_kem_other_info,
     validate_hash_alg_id,
 )
 from resources.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, MismatchingKey
@@ -83,56 +84,6 @@ from resources.typingutils import ECDHPrivateKey, EnvDataPrivateKey, PrivateKey,
 
 
 @not_keyword
-def process_mqv(
-    mqv_der: Optional[bytes],
-    private_key: ec.EllipticCurvePrivateKey,
-    hash_alg: str,
-    key_wrap_oid: univ.ObjectIdentifier,
-    cmp_prot_cert: rfc9480.CMPCertificate,
-):
-    """Process Elliptic Curve Menezes–Qu–Vanstone (ECMQV) key agreement based on the provided input.
-
-    :param mqv_der: MQV User Keying Material (UKM) encoded as DER bytes. It includes the ephemeral public key
-                    and additional keying material used in the MQV key agreement.
-    :param private_key: The private key used in the MQV process to derive the shared secret (e.g., an EC private key).
-    :param hash_alg: The name of the hashing algorithm (e.g., "sha256", "sha512") to be used for the KDF.
-    :param key_wrap_oid: The OID of the key wrap algorithm used for the key agreement.
-    :param cmp_prot_cert: The CMP protection certificate used for the key agreement.
-    :return: The derived key as bytes after processing the MQV key agreement and KDF.
-    :raises ValueError: If there is unexpected data after decoding the MQV User Keying Material (UKM),
-        or if the ephemeral public key is not `ecPublicKey`.
-    """
-    if mqv_der is None:
-        raise BadAsn1Data("`MQVuserKeyingMaterial` was not found inside the KeyAgreementRecipientInfo.", overwrite=True)
-
-    mqv_ukm, rest = decoder.decode(mqv_der, asn1Spec=rfc5753.MQVuserKeyingMaterial())
-
-    if rest != b"":
-        raise ValueError("Unexpected data found after decoding `MQVuserKeyingMaterial`.")
-
-    if rfc5753.id_ecPublicKey != mqv_ukm["ephemeralPublicKey"]["algorithm"]["algorithm"]:
-        may_name = may_return_oid_to_name(mqv_ukm["ephemeralPublicKey"]["algorithm"]["algorithm"])
-        raise ValueError(f"The OID must be `id_ecPublicKey`, but was: {may_name}")
-
-    public_key = keyutils.load_public_key_from_spki(mqv_ukm["ephemeralPublicKey"])
-    if not isinstance(public_key, ec.EllipticCurvePublicKey):
-        raise ValueError("The extracted public key is not an instance of `EllipticCurvePublicKey`.")
-
-    ukm = None
-    if mqv_ukm["addedukm"].isValue:
-        ukm = mqv_ukm["addedukm"].asOctets()
-
-    return cryptoutils.perform_one_pass_mqv(
-        private_key=private_key,
-        peer_cert=cmp_prot_cert,
-        public_key_eph=public_key,
-        hash_alg=hash_alg,
-        key_wrap_oid=key_wrap_oid,
-        ukm=ukm,
-    )
-
-
-@not_keyword
 def process_kari(
     alg_id: rfc5280.AlgorithmIdentifier,
     private_key: ECDHPrivateKey,
@@ -144,70 +95,20 @@ def process_kari(
     :param alg_id: The `AlgorithmIdentifier` structure specifying the algorithm and parameters used for key agreement.
     :param private_key: The private key to perform the key agreement (e.g., an EC private key
         or an X25519/X448 private key).
-    :param ukm: Optional bytes representing the User Keying Material (UKM) used in MQV-based key agreement.
+    :param ukm: Optional bytes representing the User Keying Material (UKM). **MUST** be present for ECMQV.
         Defaults to None.
-    :param cmp_prot_cert: Optional CMP protection certificate required for deriving the shared key.
+    :param cmp_prot_cert: The CMP protection certificate, with the public key of the sender.
     :return: The derived key.
-    :raises ValueError: If the algorithm identifier specifies an unsupported or unrecognized algorithm.
+    :raises ValueError: If the certificate is not provided or the keys do not fit together.
+    :raises BadAlg: If the algorithm is not supported or does not fit the private key.
+    :raises BadAsn1Data: If the parameters or the UKM of ECMQV are invalid, or if this UKM is absent.
     """
-    if not isinstance(alg_id["algorithm"], rfc5753.KeyWrapAlgorithm):
-        key_wrap, rest = try_decode_pyasn1(alg_id["parameters"], rfc5753.KeyWrapAlgorithm())
-        if rest != b"":
-            raise BadAsn1Data("`KeyWrapAlgorithm`")
-    else:
-        key_wrap = alg_id["parameters"]
-
-    key_wrap_oid = key_wrap["algorithm"]
-
-    if alg_id["algorithm"] in ECMQV:
-        hash_alg = ECMQV[alg_id["algorithm"]].split("-")[1]
-
-        if not isinstance(private_key, ec.EllipticCurvePrivateKey):
-            raise ValueError("The private key must be an instance of `EllipticCurvePrivateKey`.For the `ECMQV` method.")
-
-        k = process_mqv(
-            mqv_der=ukm,
-            private_key=private_key,
-            hash_alg=hash_alg,
-            key_wrap_oid=key_wrap_oid,
-            cmp_prot_cert=cmp_prot_cert,
-        )
-        logging.info("Derived `ECMQV` wrapping key: %s", k.hex())
-        return k
-
     if cmp_prot_cert is None:
-        raise ValueError("A certificate needs to be provided if `kari` is used, but not the `ECMQV` method.")
+        raise ValueError("A certificate needs to be provided if `kari` is used.")
 
-    if alg_id["algorithm"] in {rfc9481.id_X25519, rfc9481.id_X448, rfc9481.id_alg_ESDH}:
-        name = KM_KA_ALG[alg_id["algorithm"]]
-
-        # TODO: Fix hash algorithm, it is server-specific.
-        k = cryptoutils.perform_static_dh(
-            private_key=private_key,
-            public_key=cmp_prot_cert,
-            hash_alg="sha256",
-            key_wrap_oid=key_wrap_oid,
-            ukm=ukm,
-        )
-        logging.info("Derived `%s` wrapping key: %s", name, k.hex())
-        return k
-
-    if alg_id["algorithm"] in KM_KA_ALG:
-        name = KM_KA_ALG[alg_id["algorithm"]]
-        hash_alg = name.lower().split("-")[1]
-        use_cofactor = "cofactor" in name
-        k = cryptoutils.perform_static_dh(
-            private_key=private_key,
-            public_key=cmp_prot_cert,
-            hash_alg=hash_alg,
-            key_wrap_oid=key_wrap_oid,
-            ukm=ukm,
-            use_cofactor=use_cofactor,
-        )
-        logging.info("Derived `%s` wrapping key: %s", name, k.hex())
-        return k
-
-    raise ValueError("The algorithm identifier provided is not defined in RFC 9481 Section 4!")
+    k = derive_kari_kek(alg_id, private_key, cmp_prot_cert, ukm=ukm)
+    logging.info("Derived `%s` wrapping key: %s", may_return_oid_to_name(alg_id["algorithm"]), k.hex())
+    return k
 
 
 def validate_not_local_key_gen(  # noqa D417 undocumented-param
@@ -1094,7 +995,7 @@ def validate_encrypted_content_info(
         logging.info("AES-CBC key size: %s", str(key_size))
         raise ValueError("The length of the derived key is different than what the AES-CBC algorithm indicates!")
 
-    decrypted_data = cryptoutils.compute_aes_cbc(key=content_encryption_key, iv=iv, data=enc_content, decrypt=True)
+    decrypted_data = decrypt_aes_cbc(key=content_encryption_key, iv=iv, data=enc_content)
 
     return decrypted_data
 
@@ -2235,17 +2136,14 @@ def process_kem_recip_info(
         )
     logging.info("Shared secret: %s", shared_secret.hex())
 
-    ukm_der = envdatautils.prepare_cmsori_for_kem_other_info(
+    ukm_der = prepare_cmsori_for_kem_other_info(
         wrap_algorithm=validated_info["wrap"],
         kek_length=validated_info["length"],
         ukm=validated_info["ukm"],
     )
 
-    key_enc_key = protectionutils.compute_kdf_from_alg_id(
-        kdf_alg_id=validated_info["kdf_algorithm"],
-        length=validated_info["length"],
-        ss=shared_secret,
-        ukm=ukm_der,
+    key_enc_key = compute_kdf_with_alg_id(
+        validated_info["kdf_algorithm"], shared_secret, length=validated_info["length"], info=ukm_der
     )
     return keywrap.aes_key_unwrap(wrapping_key=key_enc_key, wrapped_key=validated_info["encrypted_key"])
 

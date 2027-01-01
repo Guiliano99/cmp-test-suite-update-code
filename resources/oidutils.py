@@ -187,9 +187,7 @@ AES_GCM_OID_2_NAME = {v: k for k, v in AES_GCM_NAME_2_OID.items()}
 
 
 # The names of the signature algorithms with a hash, such as "rsa-sha256".
-SIG_NAME_2_OID = {
-    v: k for k, v in {**RSA_OID_2_NAME, **RSASSA_PSS_OID_2_NAME, **ECDSA_OID_2_NAME}.items()
-}
+SIG_NAME_2_OID = {v: k for k, v in {**RSA_OID_2_NAME, **RSASSA_PSS_OID_2_NAME, **ECDSA_OID_2_NAME}.items()}
 
 # Updating the main dictionary with RSA and ECDSA OIDs
 # to check quickly if a given OID is supported by the Test-Suite
@@ -327,64 +325,6 @@ ECMQV = {
     rfc9481.mqvSinglePass_sha256kdf_scheme: "mqv-sha256",
     rfc9481.mqvSinglePass_sha384kdf_scheme: "mqv-sha384",
     rfc9481.mqvSinglePass_sha512kdf_scheme: "mqv-sha512",
-}
-
-CURVE_2_COFACTORS = {
-    # Curves over prime fields (Fp)
-    "secp112r1": 1,
-    "secp112r2": 4,
-    "secp128r1": 1,
-    "secp128r2": 4,
-    "secp160k1": 1,
-    "secp160r1": 1,
-    "secp160r2": 1,
-    "secp192k1": 1,
-    "secp192r1": 1,
-    "secp224k1": 1,
-    "secp224r1": 1,
-    "secp256k1": 1,
-    "secp256r1": 1,
-    "secp384r1": 1,
-    "secp521r1": 1,
-    # Curves over binary fields (F2m)
-    "sect113r1": 2,
-    "sect113r2": 2,
-    "sect131r1": 2,
-    "sect131r2": 2,
-    "sect163k1": 2,
-    "sect163r1": 2,
-    "sect163r2": 2,
-    "sect193r1": 2,
-    "sect193r2": 2,
-    "sect233k1": 4,
-    "sect233r1": 2,
-    "sect239k1": 4,
-    "sect283k1": 4,
-    "sect283r1": 2,
-    "sect409k1": 4,
-    "sect409r1": 2,
-    "sect571k1": 4,
-    "sect571r1": 2,
-    # Brainpool curves RFC 5639
-    "brainpoolP160r1": 1,
-    "brainpoolP192r1": 1,
-    "brainpoolP224r1": 1,
-    "brainpoolP256r1": 1,
-    "brainpoolP320r1": 1,
-    "brainpoolP384r1": 1,
-    "brainpoolP512r1": 1,
-    "brainpoolP160t1": 1,
-    "brainpoolP192t1": 1,
-    "brainpoolP224t1": 1,
-    "brainpoolP256t1": 1,
-    "brainpoolP320t1": 1,
-    "brainpoolP384t1": 1,
-    "brainpoolP512t1": 1,
-    # Montgomery and Edwards curves
-    "curve25519": 8,
-    "curve448": 4,
-    "edwards25519": 8,
-    "edwards448": 4,
 }
 
 

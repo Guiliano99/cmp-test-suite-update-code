@@ -46,7 +46,6 @@ from resources import (
     cmputils,
     compareutils,
     convertutils,
-    cryptoutils,
     envdatautils,
     keyutils,
     prepare_alg_ids,
@@ -65,7 +64,9 @@ from resources.convertutils import (
     subject_public_key_info_from_pubkey,
 )
 from resources.cryptoutils_bridge import (
+    compute_ecdh,
     compute_hash,
+    encrypt_aes_cbc,
     expand_basekey,
     prepare_sha_alg_id,
     sha_alg_name_to_oid,
@@ -215,7 +216,7 @@ def prepare_challenge(
     if isinstance(public_key, ECDHPublicKey):
         if not isinstance(ca_key, ECDHPrivateKey):
             raise ValueError("ECDH private key is required for ECDH public key challenge.")
-        shared_secret = cryptoutils.perform_ecdh(ca_key, public_key)
+        shared_secret = compute_ecdh(ca_key, public_key)
         shared_secret = expand_basekey("sha256", shared_secret, length=32)
 
     elif is_kem_public_key(public_key):
@@ -225,7 +226,7 @@ def prepare_challenge(
     else:
         raise ValueError(f"Invalid public key type, to prepare a challenge: {type(public_key).__name__}")
 
-    enc_data = cryptoutils.compute_aes_cbc(key=shared_secret, data=data, iv=str_to_bytes(iv), decrypt=False)
+    enc_data = encrypt_aes_cbc(key=shared_secret, iv=str_to_bytes(iv), data=data)
 
     challenge_obj["challenge"] = univ.OctetString(enc_data)
     return challenge_obj, shared_secret, info_val
@@ -864,7 +865,7 @@ def _get_kari_matching_cert_key_pair(
         raise ValueError(f"The client key was not a ECDH key, but a {key_name} key.")
 
     # Just to verify that the keys are of the matching type.
-    cryptoutils.perform_ecdh(out_key, client_pub_key)
+    compute_ecdh(out_key, client_pub_key)
     return out_cert, out_key
 
 
@@ -920,7 +921,7 @@ def _get_kga_matching_kari_cert_key_pair(
         raise ValueError(f"The client key was not a ECDH key, but a {key_name} key.")
 
     # Just to verify that the keys are of the matching type.
-    cryptoutils.perform_ecdh(out_key, client_pub_key)
+    compute_ecdh(out_key, client_pub_key)
     return out_cert, out_key
 
 
@@ -1572,7 +1573,7 @@ def _process_agree_mac_key_agreement(
     if ca_ecc_key is None:
         raise ValueError("The CA ECC key was not provided.")
 
-    shared_secret = cryptoutils.perform_ecdh(
+    shared_secret = compute_ecdh(
         ca_ecc_key,
         public_key,
     )

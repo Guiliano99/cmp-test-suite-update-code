@@ -22,7 +22,6 @@ from pyasn1_alt_modules import (
     rfc4210,
     rfc5280,
     rfc5480,
-    rfc5990,
     rfc8017,
     rfc8018,
     rfc9480,
@@ -67,9 +66,8 @@ from resources.convertutils import (
     subject_public_key_info_from_pubkey,
 )
 from resources.cryptoutils_bridge import (
-    compute_hkdf,
+    compute_ecdh,
     compute_mac_with_alg_id,
-    compute_pbkdf2_from_parameter,
     get_hash_from_alg_id,
     get_password_salt,
     hash_name_to_instance,
@@ -98,7 +96,6 @@ from resources.oid_mapping import (
 from resources.oidutils import (
     ALL_KNOWN_OIDS_2_NAME,
     ECDSA_OID_2_NAME,
-    HKDF_OID_2_NAME,
     HMAC_SHA_OID_2_NAME,
     LWCMP_MAC_OID_2_NAME,
     MSG_SIG_ALG,
@@ -761,7 +758,7 @@ def _perform_dh_based_mac_exchange(
         if not isinstance(public_key, ECDHPublicKey):
             raise ValueError("For `DHBasedMac`, the public key must be of type `ECDHPublicKey`.")
 
-        return cryptoutils.perform_ecdh(private_key=private_key, public_key=public_key)
+        return compute_ecdh(private_key=private_key, public_key=public_key)
 
     raise ValueError(
         f"Unsupported private key type for DH-based MAC.Expected ECDHPrivateKey, but got: {type(private_key)}."
@@ -1609,46 +1606,6 @@ def get_cmp_protection_salt(  # noqa D417 undocumented-param
         return get_password_salt(protection_alg)
 
     raise NotImplementedError("Only implemented for `PBMAC1` and `Password-Based-Mac`.")
-
-
-@not_keyword
-def compute_kdf_from_alg_id(kdf_alg_id: rfc9480.AlgorithmIdentifier, ss: bytes, length: int, ukm: bytes) -> bytes:
-    """Compute the key derivation function using the provided `AlgorithmIdentifier`.
-
-    Supported are PBKDF2, HKDF, KDF2, and KDF3.
-    For PBKDF2, the parameters are extracted from the `AlgorithmIdentifier` structure
-    (only ss is needed).
-
-    :param kdf_alg_id: The `AlgorithmIdentifier` structure containing the KDF parameters.
-    :param ss: The shared secret to use as key material.
-    :param length: The length of the derived key.
-    :param ukm: The user keying material to use.
-    :return: The derived key.
-    :raises ValueError: If the KDF algorithm is not supported, or if the hash algorithm is not recognized.
-    """
-    if kdf_alg_id["algorithm"] in HKDF_OID_2_NAME:
-        hash_alg = HKDF_OID_2_NAME[kdf_alg_id["algorithm"]].split("-")[1]
-        return compute_hkdf(hash_alg=hash_alg, key_material=ss, length=length, info=ukm)
-
-    if kdf_alg_id["algorithm"] in [rfc5990.id_kdf_kdf2, rfc5990.id_kdf_kdf3]:
-        if not isinstance(kdf_alg_id["parameters"], rfc9480.AlgorithmIdentifier):
-            sha_alg_id = decoder.decode(kdf_alg_id["parameters"], asn1Spec=rfc9480.AlgorithmIdentifier())[0]
-        else:
-            sha_alg_id = kdf_alg_id["parameters"]
-
-        hash_alg = validate_hash_alg_id(sha_alg_id)
-        return cryptoutils.compute_ansi_x9_63_kdf(
-            shared_secret=ss,
-            hash_alg=hash_alg,
-            key_length=length,
-            other_info=ukm,
-            use_version_2=(kdf_alg_id["algorithm"] == rfc5990.id_kdf_kdf2),
-        )
-
-    if kdf_alg_id["algorithm"] == rfc9481.id_PBKDF2:
-        return compute_pbkdf2_from_parameter(key=ss, parameters=kdf_alg_id["parameters"])
-
-    raise ValueError(f"Unsupported KDF algorithm: {kdf_alg_id['algorithm']}")
 
 
 @keyword(name="Prepare KEMCiphertextInfo")

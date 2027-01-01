@@ -7,9 +7,9 @@ import unittest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptoutils_py.keyops import prepare_mqv_user_keying_material
 from pyasn1.codec.der.decoder import decode
 from pyasn1_alt_modules import rfc5753
-from resources.envdatautils import prepare_mqv_user_keying_material
 
 
 class TestPrepareMQVUserKeyingMaterial(unittest.TestCase):
@@ -21,7 +21,7 @@ class TestPrepareMQVUserKeyingMaterial(unittest.TestCase):
         and have no value for `addedukm`.
         """
         private_key = ec.generate_private_key(ec.SECP256R1())
-        mqv_ukm = prepare_mqv_user_keying_material(private_key)
+        mqv_ukm = prepare_mqv_user_keying_material(private_key.public_key())
 
         public_key_bytes = private_key.public_key().public_bytes(
             encoding=Encoding.DER, format=PublicFormat.SubjectPublicKeyInfo
@@ -44,7 +44,7 @@ class TestPrepareMQVUserKeyingMaterial(unittest.TestCase):
         """
         private_key = ec.generate_private_key(ec.SECP256R1())
         added_ukm = b"test_user_keying_material"
-        mqv_ukm = prepare_mqv_user_keying_material(private_key, added_ukm=added_ukm)
+        mqv_ukm = prepare_mqv_user_keying_material(private_key.public_key(), added_ukm=added_ukm)
 
         public_key_bytes = private_key.public_key().public_bytes(
             encoding=Encoding.DER, format=PublicFormat.SubjectPublicKeyInfo

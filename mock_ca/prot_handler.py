@@ -37,7 +37,7 @@ from resources.checkutils import (
     validate_wrong_integrity,
 )
 from resources.cmputils import get_cmp_message_type, patch_sender, patch_senderkid
-from resources.cryptoutils import perform_ecdh
+from resources.cryptoutils_bridge import compute_ecdh
 from resources.data_objects import KARICertsAndKeys
 from resources.exceptions import (
     BadAsn1Data,
@@ -220,20 +220,20 @@ class ProtectionHandler:
             kari_key = self.kari_data["x25519_key"]
             if not isinstance(kari_key, X25519PrivateKey):
                 raise BadConfig("The Mock CA x25519 key is not a X25519 key.")
-            ss = perform_ecdh(kari_key, public_key)
+            ss = compute_ecdh(kari_key, public_key)
 
         elif isinstance(public_key, X448PublicKey):
             kari_cert = self.kari_data["x448_cert"]
             kari_key = self.kari_data["x448_key"]
             if not isinstance(kari_key, X448PrivateKey):
                 raise BadConfig("The Mock CA x448 key is not a X448 key.")
-            ss = perform_ecdh(kari_key, public_key)
+            ss = compute_ecdh(kari_key, public_key)
         elif isinstance(public_key, EllipticCurvePublicKey):
             kari_cert = self.kari_data["ecc_cert"]
             kari_key = self.kari_data["ecc_key"]
             if not isinstance(kari_key, EllipticCurvePrivateKey):
                 raise BadConfig("The Mock CA ECC key is not a ECC key.")
-            ss = perform_ecdh(kari_key, public_key)
+            ss = compute_ecdh(kari_key, public_key)
         else:
             raise BadMessageCheck("The client public key is not a ECDH key.")
 

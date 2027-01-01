@@ -27,8 +27,7 @@ from resources import keyutils
 from resources.asn1utils import get_set_bitstring_names, is_bit_set
 from resources.certutils import _convert_to_crypto_lib_cert
 from resources.convertutils import ensure_is_sign_key, ensure_is_trad_sign_key
-from resources.cryptoutils import compute_aes_cbc
-from resources.cryptoutils_bridge import hash_name_to_instance
+from resources.cryptoutils_bridge import decrypt_aes_cbc, encrypt_aes_cbc, hash_name_to_instance
 from resources.typingutils import PrivateKey, PublicKey, SignKey, Strint, TradSignKey
 
 
@@ -582,7 +581,7 @@ def prepare_encrypted_value(
     iv = iv if iv is not None else os.urandom(16)
 
     enc_symm_key = aes_key_wrap(wrapping_key=kek, key_to_wrap=cek)
-    enc_value = compute_aes_cbc(key=cek, iv=iv, data=data, decrypt=False)
+    enc_value = encrypt_aes_cbc(key=cek, iv=iv, data=data)
 
     aes_wrap_size = aes_wrap_size if aes_wrap_size is not None else int(len(kek) * 8)
     key_alg = rfc5280.AlgorithmIdentifier().subtype(implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 3))
@@ -629,7 +628,7 @@ def process_encrypted_value(kek: bytes, enc_val: rfc4211.EncryptedValue) -> byte
     symm_alg = enc_val["symmAlg"]
     iv = symm_alg["parameters"].asOctets()
     enc_value = enc_val["encValue"].asOctets()
-    decrypted_data = compute_aes_cbc(key=cek, iv=iv, data=enc_value, decrypt=True)
+    decrypted_data = decrypt_aes_cbc(key=cek, iv=iv, data=enc_value)
     return decrypted_data
 
 

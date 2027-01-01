@@ -9,7 +9,7 @@ import os
 from typing import List, Optional, Sequence, Tuple, Union
 
 from cryptography import x509
-from cryptography.hazmat.primitives import keywrap, serialization
+from cryptography.hazmat.primitives import keywrap
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey, EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.x448 import X448PublicKey
@@ -25,7 +25,6 @@ from pyasn1_alt_modules import (
     rfc5753,
     rfc5958,
     rfc8018,
-    rfc8418,
     rfc9480,
     rfc9481,
     rfc9629,
@@ -53,12 +52,17 @@ from resources.convertutils import copy_asn1_certificate, ensure_is_kem_pub_key,
 from resources.cryptoutils_bridge import (
     compute_hash,
     compute_hkdf,
+    compute_kdf_with_alg_id,
     compute_pbkdf2_from_parameter,
+    derive_kari_kek,
+    derive_kari_mqv_sender_kek,
+    encrypt_aes_cbc,
     get_hash_from_alg_id,
+    prepare_cmsori_for_kem_other_info,
     prepare_pbkdf2_alg_id,
     sha_alg_name_to_oid,
 )
-from resources.exceptions import BadAsn1Data, InvalidKeyCombination
+from resources.exceptions import InvalidKeyCombination
 from resources.oid_mapping import (
     get_alg_oid_from_key_hash,
     may_return_oid_to_name,
@@ -67,7 +71,6 @@ from resources.oidutils import (
     ECMQV_NAME_2_OID,
     HKDF_NAME_2_OID,
     KEY_WRAP_NAME_2_OID,
-    KEY_WRAP_OID_2_NAME,
     KM_KA_ALG_NAME_2_OID,
     PQ_SIG_PRE_HASH_NAME_2_OID,
 )
@@ -141,7 +144,7 @@ def prepare_encrypted_content_info(
     enc_content_info["contentType"] = enc_oid
     enc_content_info["contentEncryptionAlgorithm"] = alg_id
 
-    encrypted_content = cryptoutils.compute_aes_cbc(decrypt=False, iv=iv, key=cek, data=data_to_protect)
+    encrypted_content = encrypt_aes_cbc(key=cek, iv=iv, data=data_to_protect)
 
     enc_content = rfc5652.EncryptedContent(encrypted_content).subtype(
         implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
@@ -969,14 +972,8 @@ def _compute_kari_sender(
             ukm=ukm,
         )
 
-    k = cryptoutils.perform_static_dh(
-        public_key=public_key,
-        private_key=sender_key,
-        hash_alg=hash_alg,
-        key_wrap_oid=key_wrap_oid,
-        use_cofactor=use_cofactor,
-        ukm=ukm,
-    )
+    oid = _get_kari_oid(public_key=public_key, use_mvq=False, use_cofactor=use_cofactor, hash_alg=hash_alg)
+    k = derive_kari_kek(prepare_key_agreement_alg_id(oid, key_wrap_oid), sender_key, public_key, ukm=ukm)
 
     return k, ukm
 
@@ -1465,9 +1462,7 @@ def _handle_kem_encapsulation(
     if public_key_recip:
         kem_pub_key = public_key_recip
     elif recip_cert is not None:
-        kem_pub_key = keyutils.load_public_key_from_spki(
-            recip_cert["tbsCertificate"]["subjectPublicKeyInfo"]
-        )
+        kem_pub_key = keyutils.load_public_key_from_spki(recip_cert["tbsCertificate"]["subjectPublicKeyInfo"])
 
     else:
         raise ValueError("No valid KEM public key or certificate provided.")
@@ -1599,12 +1594,7 @@ def prepare_kem_recip_info(  # noqa D417 undocumented-param
 
     kem_recip_info["kdf"] = prepare_alg_ids.prepare_kdf_alg_id(kdf_name=kdf_name, hash_alg=hash_alg)
     if shared_secret is not None:
-        key_enc_key = protectionutils.compute_kdf_from_alg_id(
-            kdf_alg_id=kem_recip_info["kdf"],
-            ss=shared_secret,
-            ukm=der_ukm,
-            length=kek_length,
-        )
+        key_enc_key = compute_kdf_with_alg_id(kem_recip_info["kdf"], shared_secret, length=kek_length, info=der_ukm)
 
     if encrypted_key is None and shared_secret is None:
         raise ValueError("Either `encrypted_key` or `shared_secret` must be provided.")
@@ -1624,74 +1614,6 @@ def prepare_kem_recip_info(  # noqa D417 undocumented-param
     kem_recip_info["kekLength"] = kek_length or get_aes_keywrap_length(wrap_name)
 
     return kem_recip_info
-
-
-@not_keyword
-def prepare_mqv_user_keying_material(
-    ephemeral_key: ec.EllipticCurvePrivateKey, added_ukm: Optional[bytes] = None
-) -> rfc5753.MQVuserKeyingMaterial:
-    """Create an `MQVuserKeyingMaterial` structure for MQV key agreement.
-
-    In MQV key agreement, the ephemeral public key and optional additional
-    user keying material (ukm) are included in the `MQVuserKeyingMaterial`.
-    This function prepares this structure for use in `EnvelopedData`.
-
-    :param ephemeral_key: Ephemeral EC private key to derive the public key.
-    :param added_ukm: Additional user keying material. Defaults to None.
-    :return: An `MQVuserKeyingMaterial` structure containing the ephemeral public key and UKM.
-    """
-    mqv_ukm = rfc5753.MQVuserKeyingMaterial()
-    public_key_der = ephemeral_key.public_key().public_bytes(
-        encoding=serialization.Encoding.DER,
-        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
-    originator_public_key, _ = decoder.decode(public_key_der, rfc5753.OriginatorPublicKey())
-    mqv_ukm["ephemeralPublicKey"] = originator_public_key
-
-    if added_ukm is not None:
-        added_ukm_field = univ.OctetString(added_ukm).subtype(
-            explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
-        )
-        mqv_ukm["addedukm"] = added_ukm_field
-
-    return mqv_ukm
-
-
-@not_keyword
-def prepare_ecc_cms_shared_info(
-    key_wrap_oid: univ.ObjectIdentifier,
-    supp_pub_info: Optional[int] = 256,
-    ukm: Optional[bytes] = None,
-) -> rfc5753.ECC_CMS_SharedInfo:
-    """Create an `ECC_CMS_SharedInfo` structure.
-
-    The `ECC_CMS_SharedInfo` provides additional shared information needed
-    for key derivation in ECC-based key agreement. This function prepares
-    this structure with the specified key wrap algorithm and other parameters.
-
-    :param key_wrap_oid: OID for the key wrap algorithm.
-    :param supp_pub_info: Length of the key to derive in bits. Defaults to `256` (for AES-256).
-    :param ukm: Optional entity user information. Used to ensure a
-    unique key.
-    :return: An `ECC_CMS_SharedInfo` structure containing the shared info.
-    """
-    ecc_cms_info = rfc5753.ECC_CMS_SharedInfo()
-    ecc_cms_info["keyInfo"]["algorithm"] = key_wrap_oid
-
-    if supp_pub_info is None:
-        supp_pub_info = get_aes_keywrap_length(KEY_WRAP_OID_2_NAME[key_wrap_oid])
-
-    if ukm is not None:
-        ecc_cms_info["entityUInfo"] = univ.OctetString(ukm).subtype(
-            explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
-        )
-
-    supp_pub_info_bytes = supp_pub_info.to_bytes(4, byteorder="big")
-    ecc_cms_info["suppPubInfo"] = univ.OctetString(supp_pub_info_bytes).subtype(
-        explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 2)
-    )
-
-    return ecc_cms_info
 
 
 @keyword(name="Prepare OriginatorIdentifierOrKey")
@@ -2130,46 +2052,6 @@ def wrap_key_password_based_key_management_technique(
 
 
 @not_keyword
-def prepare_cmsori_for_kem_other_info(
-    wrap_algorithm: rfc8418.KeyWrapAlgorithmIdentifier,
-    kek_length: int,
-    ukm: Optional[bytes],
-) -> bytes:
-    """Prepare the `CMSORIforKEMOtherInfo` structure for use in the KEM key derivation.
-
-    :param wrap_algorithm: The key wrap algorithm identifier.
-    :param kek_length: The length of the key encryption key (KEK) in bytes.
-    :param ukm: The User Keying Material (UKM) as bytes, or None if absent.
-    :return: The DER-encoded `CMSORIforKEMOtherInfo` structure as bytes.
-    """
-    obj = rfc9629.CMSORIforKEMOtherInfo()
-    obj["wrap"] = wrap_algorithm
-    obj["kekLength"] = kek_length
-    if ukm is not None:
-        obj["ukm"] = rfc9629.UserKeyingMaterial(ukm).subtype(
-            explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
-        )
-
-    return encoder.encode(obj)
-
-
-@not_keyword
-def is_cmsori_kem_other_info_decode_able(ukm_der: bytes) -> bytes:
-    """Check if the provided `CMSORIforKEMOtherInfo` is decode-able.
-
-    :param ukm_der: The DER-encoded `CMSORIforKEMOtherInfo` structure.
-    :return: The decoded `CMSORIforKEMOtherInfo` structure as bytes.
-    :raises BadAsn1Data: If the provided data is not decode-able or had a remainder.
-    """
-    try_decode, rest = asn1utils.try_decode_pyasn1(ukm_der, rfc9629.CMSORIforKEMOtherInfo())
-
-    if rest:
-        raise BadAsn1Data("CMSORIforKEMOtherInfo")
-
-    return encoder.encode(try_decode)
-
-
-@not_keyword
 def get_digest_from_key_hash(
     key: Union[SignKey, VerifyKey],
 ) -> str:
@@ -2228,42 +2110,28 @@ def perform_sender_ecdh_one_pass_mqv(
     *,
     hash_alg: str = "sha256",
 ) -> Tuple[bytes, bytes]:
-    """Perform the ECDH MQV key agreement and wrap the content encryption key (CEK).
+    """Perform the ECDH MQV key agreement and derive the key encryption key (KEK).
 
     :param sender_static_key: The sender's static private key.
     :param recipient_key: The recipient's public key or certificate.
     :param ephemeral_key: The sender's ephemeral private key, if not provided, a new one will be generated.
     Defaults to `None`.
     :param key_wrap_oid: The OID for the key wrapping algorithm. Defaults to `rfc9481.id_aes256_wrap`.
-    :param ukm: The user key material (UKM) for the key derivation. Defaults to `None`.
+    :param ukm: The user key material (UKM) for the key derivation. Defaults to 16 random bytes.
     :param hash_alg: The name of the hash algorithm to use. Defaults to "sha256".
     :return: The KEK (Key Encryption Key) and the encoded UKM.
-    :raises ValueError: If the recipient key is not a valid public key or certificate.
-    :raises TypeError: If the sender's static key is not an `EllipticCurvePrivateKey`.
-    :raises TypeError: If the ephemeral key is not an `EllipticCurvePrivateKey`.
-    :raises TypeError: If the recipient key is not an `EllipticCurvePublicKey` or `rfc9480.CMPCertificate`.
+    :raises ValueError: If the keys are not on the same curve.
+    :raises BadAlg: If the curve is not supported.
     """
-    if ephemeral_key is None:
-        ephemeral_key = ec.generate_private_key(sender_static_key.curve)
-
-    if isinstance(recipient_key, rfc9480.CMPCertificate):
-        spki = recipient_key["tbsCertificate"]["subjectPublicKeyInfo"]
-        recipient_key = keyutils.load_public_key_from_spki(spki)  # type: ignore
-
-    if not isinstance(recipient_key, ec.EllipticCurvePublicKey):
-        raise TypeError("Recipient key must be an EllipticCurvePublicKey or a CMPCertificate.")
-
-    z = cryptoutils.compute_sender_ecdh_mqv_one_pass_exchange(
-        static_private_key=sender_static_key,
-        ephemeral_key=ephemeral_key,
-        recip_public_key=recipient_key,
-    )
-
     if ukm is None:
         ukm = os.urandom(16)
 
-    ukm_der = prepare_mqv_user_keying_material(ephemeral_key, added_ukm=ukm)
-    encoded_ukm = encoder.encode(ukm_der)
-    kek = cryptoutils.derive_shared_secret_ec(z, key_wrap_oid, hash_alg=hash_alg, ukm=ukm)
+    kek, encoded_ukm = derive_kari_mqv_sender_kek(
+        prepare_key_agreement_alg_id(_get_kari_ephemeral_oid(hash_alg), key_wrap_oid),
+        private_key=sender_static_key,
+        public_key=recipient_key,
+        added_ukm=ukm,
+        ephemeral_key=ephemeral_key,
+    )
     logging.info("ECMQV Sender computed KEK: %s", kek.hex())
     return kek, encoded_ukm

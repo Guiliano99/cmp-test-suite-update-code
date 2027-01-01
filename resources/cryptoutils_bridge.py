@@ -2,24 +2,27 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Hash algorithms, MACs and key derivation of `cryptoutils-py`, with the exceptions of the test suite.
+"""The cryptographic functions of `cryptoutils-py`, with the exceptions of the test suite.
 
 Only the exceptions are translated here, the algorithms and the checks are in `cryptoutils-py`.
 """
 
 from contextlib import contextmanager
-from typing import Iterator, Optional, Union
+from typing import Iterator, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import hashes
-from cryptoutils_py import alg_ids, digestutils, macutils, mechanisms, primitives
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey, EllipticCurvePublicKey
+from cryptoutils_py import alg_ids, digestutils, kek, keyops, macutils, mechanisms, primitives
 from cryptoutils_py import exceptions as cu_exceptions
 from keyutils_py.exceptions import BadAsn1Data as KeyUtilsBadAsn1Data
+from keyutils_py.exceptions import InvalidKeyData as KeyUtilsInvalidKeyData
 from keyutils_py.oids import hash_name_to_instance as _hash_name_to_instance
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc8018, rfc9480
 
 from resources.asn1utils import try_decode_pyasn1
-from resources.exceptions import BadAlg, BadAsn1Data, SystemFailure
+from resources.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, SystemFailure
+from resources.typingutils import ECDHPrivateKey, ECDHPublicKey
 
 
 @contextmanager
@@ -29,6 +32,8 @@ def _suite_exceptions() -> Iterator[None]:
         yield
     except KeyUtilsBadAsn1Data as err:
         raise BadAsn1Data(str(err), overwrite=True) from err
+    except KeyUtilsInvalidKeyData as err:
+        raise InvalidKeyData(str(err)) from err
     except cu_exceptions.SystemFailure as err:
         raise SystemFailure(str(err)) from err
     except cu_exceptions.KeyUtilsError as err:
@@ -189,6 +194,116 @@ def compute_hkdf(hash_alg: str, key_material: bytes, length: int, info: bytes = 
     """
     with _value_error():
         return primitives.compute_hkdf(hash_alg, key_material, length, info)
+
+
+def prepare_kdf_alg_id(
+    kdf_name: str, salt: Optional[bytes] = None, iterations: int = 100000, *, length: int = 32, hash_alg: str = "sha256"
+) -> rfc9480.AlgorithmIdentifier:
+    """Prepare the `AlgorithmIdentifier` of `hkdf`, `kdf2`, `kdf3` or `pbkdf2`.
+
+    :raises ValueError: If the key derivation function or the hash algorithm is not supported.
+    """
+    with _value_error():
+        return alg_ids.prepare_kdf_alg_id(kdf_name, salt, iterations, length=length, hash_alg=hash_alg)
+
+
+def compute_kdf_with_alg_id(
+    alg_id: rfc9480.AlgorithmIdentifier, secret: bytes, length: int, info: bytes = b""
+) -> bytes:
+    """Derive a key with the key derivation function that the `AlgorithmIdentifier` names.
+
+    :param alg_id: The `AlgorithmIdentifier` of HKDF, KDF2, KDF3 or PBKDF2.
+    :param secret: The shared secret, or the password for PBKDF2.
+    :param length: The length of the derived key in bytes.
+    :param info: The context information. PBKDF2 takes none.
+    :raises BadAlg: If the algorithm is no key derivation function or its parameters are invalid.
+    :raises BadAsn1Data: If the parameters cannot be decoded.
+    :raises SystemFailure: If the salt of PBKDF2 is not `specified`.
+    """
+    with _suite_exceptions():
+        return mechanisms.compute_kdf_with_alg_id(alg_id, secret, length, info)
+
+
+def compute_ecdh(
+    private_key: ECDHPrivateKey, public_key: Union[ECDHPublicKey, rfc9480.CMPCertificate], use_cofactor: bool = False
+) -> bytes:
+    """Compute the shared secret of ECDH, X25519 or X448, without a key derivation function.
+
+    :raises ValueError: If the keys do not fit together.
+    :raises NotImplementedError: If the cofactor is used with X25519 or X448.
+    """
+    with _suite_exceptions():
+        return keyops.compute_ecdh(private_key, public_key, use_cofactor=use_cofactor)
+
+
+def derive_kari_kek(
+    key_enc_alg: rfc9480.AlgorithmIdentifier,
+    private_key: ECDHPrivateKey,
+    public_key: Union[ECDHPublicKey, rfc9480.CMPCertificate],
+    ukm: Optional[bytes] = None,
+) -> bytes:
+    """Derive the key encryption key of a `KeyAgreeRecipientInfo` (RFC 5753 and RFC 8418).
+
+    For ECMQV this is the side of the recipient, the sender uses `derive_kari_mqv_sender_kek`.
+
+    :param key_enc_alg: The `keyEncryptionAlgorithm`, with the key wrap algorithm as its parameters.
+    :param private_key: The own private key.
+    :param public_key: The public key of the other side, or its certificate.
+    :param ukm: The `ukm` field. For ECMQV, the encoded `MQVuserKeyingMaterial`.
+    :raises BadAlg: If the algorithm is not supported or does not fit the private key.
+    :raises BadAsn1Data: If the parameters or the `ukm` of ECMQV cannot be decoded, or the `ukm` is absent there.
+    :raises InvalidKeyData: If a public key is malformed.
+    :raises ValueError: If the keys do not fit together.
+    """
+    with _suite_exceptions():
+        return keyops.derive_kari_kek_with_key(key_enc_alg, private_key, public_key, ukm=ukm)[0]
+
+
+def derive_kari_mqv_sender_kek(
+    key_enc_alg: rfc9480.AlgorithmIdentifier,
+    private_key: EllipticCurvePrivateKey,
+    public_key: Union[EllipticCurvePublicKey, rfc9480.CMPCertificate],
+    added_ukm: Optional[bytes] = None,
+    ephemeral_key: Optional[EllipticCurvePrivateKey] = None,
+) -> Tuple[bytes, bytes]:
+    """Derive the key encryption key of a `KeyAgreeRecipientInfo` with ECMQV, as the sender.
+
+    :return: The key encryption key and the encoded `MQVuserKeyingMaterial` for the `ukm` field.
+    :raises BadAlg: If the algorithm is not ECMQV or does not support the curve.
+    :raises ValueError: If the keys do not fit together.
+    """
+    with _suite_exceptions():
+        derived_key, _, ukm = keyops.derive_kari_mqv_originator_kek(
+            key_enc_alg, private_key, public_key, added_ukm=added_ukm, ephemeral_key=ephemeral_key
+        )
+    return derived_key, ukm
+
+
+def prepare_cmsori_for_kem_other_info(
+    wrap_algorithm: rfc9480.AlgorithmIdentifier, kek_length: int, ukm: Optional[bytes] = None
+) -> bytes:
+    """Prepare the encoded `CMSORIforKEMOtherInfo`, the context information of a `KEMRecipientInfo` (RFC 9629).
+
+    :raises BadAlg: If the length is outside 1 to 65535 or the `ukm` is too long.
+    """
+    with _suite_exceptions():
+        return kek.prepare_cmsori_for_kem_other_info(wrap_algorithm, kek_length, ukm)
+
+
+def encrypt_aes_cbc(key: bytes, iv: bytes, data: bytes) -> bytes:
+    """Encrypt the data with AES-CBC and PKCS#7 padding."""
+    return primitives.encrypt_aes_cbc(key, iv, data)
+
+
+def decrypt_aes_cbc(key: bytes, iv: bytes, data: bytes) -> bytes:
+    """Decrypt the data with AES-CBC and remove the PKCS#7 padding.
+
+    :raises ValueError: If the key, the length of the data or the padding is invalid.
+    """
+    try:
+        return primitives.decrypt_aes_cbc(key, iv, data)
+    except cu_exceptions.IntegrityError as err:
+        raise ValueError(str(err)) from err
 
 
 def get_password_salt(alg_id: rfc9480.AlgorithmIdentifier) -> bytes:

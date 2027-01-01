@@ -4,11 +4,13 @@
 
 import unittest
 
+from cryptoutils_py.keyops import prepare_mqv_user_keying_material
 from pyasn1.codec.der import encoder
-from pyasn1_alt_modules import rfc5280, rfc9481
+from pyasn1_alt_modules import rfc9481
 from resources.ca_kga_logic import process_kari
+from resources.certbuildutils import generate_certificate
 from resources.certutils import parse_certificate
-from resources.envdatautils import prepare_mqv_user_keying_material, prepare_key_agreement_alg_id
+from resources.envdatautils import _compute_kari_sender, _get_kari_oid, prepare_key_agreement_alg_id
 from resources.keyutils import generate_key, load_private_key_from_file
 from resources.utils import load_and_decode_pem_file
 
@@ -25,11 +27,8 @@ class TestProcessKari(unittest.TestCase):
         THEN a derived key of correct length (32 bytes) should be returned, and the wrapping
         algorithm should be AES-256.
         """
-        key_enc_alg_id = rfc5280.AlgorithmIdentifier()
-        key_enc_alg_id["algorithm"] = rfc9481.id_alg_ESDH
-
         key_enc_alg_id = prepare_key_agreement_alg_id(
-            rfc9481.id_alg_ESDH,
+            rfc9481.dhSinglePass_stdDH_sha256kdf_scheme,
             rfc9481.id_aes256_wrap,
         )
 
@@ -52,11 +51,29 @@ class TestProcessKari(unittest.TestCase):
             rfc9481.id_aes256_wrap,
         )
 
-        mqv_ukm = prepare_mqv_user_keying_material(generate_key("ec"))
+        mqv_ukm = prepare_mqv_user_keying_material(generate_key("ec").public_key())
         derived_key = process_kari(
             key_enc_alg_id, self.ee_private_key, ukm=encoder.encode(mqv_ukm), cmp_prot_cert=self.cmp_prot_cert
         )
         self.assertEqual(len(derived_key), 32)
+
+    def test_sender_and_recipient_derive_same_key(self):
+        """
+        GIVEN EC keys on different curves and the three key agreement schemes of RFC 5753.
+        WHEN the sender and the recipient derive the key encryption key.
+        THEN both keys should be equal.
+        """
+        for curve in ("secp224r1", "secp256r1", "secp384r1", "secp521r1"):
+            sender_key = generate_key("ec", curve=curve)
+            recip_key = generate_key("ec", curve=curve)
+            sender_cert = generate_certificate(private_key=sender_key, signing_key=sender_key)
+            for use_mvq, use_cofactor in ((False, False), (False, True), (True, False)):
+                with self.subTest(curve=curve, use_mvq=use_mvq, use_cofactor=use_cofactor):
+                    options = {"use_mvq": use_mvq, "use_cofactor": use_cofactor, "hash_alg": "sha384"}
+                    kek, ukm = _compute_kari_sender(recip_key.public_key(), sender_key, **options)
+                    alg_id = prepare_key_agreement_alg_id(_get_kari_oid(recip_key.public_key(), **options))
+                    derived_key = process_kari(alg_id, recip_key, ukm=ukm, cmp_prot_cert=sender_cert)
+                    self.assertEqual(kek.hex(), derived_key.hex())
 
 
 if __name__ == "__main__":

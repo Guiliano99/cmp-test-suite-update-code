@@ -32,7 +32,7 @@ from resources.checkutils import (
     validate_senderkid_for_cmp_protection,
 )
 from resources.cmputils import get_pkistatusinfo
-from resources.cryptoutils import perform_ecdh
+from resources.cryptoutils_bridge import compute_ecdh
 from resources.exceptions import (
     AddInfoNotAvailable,
     BadCertId,
@@ -410,7 +410,7 @@ class RevocationHandler:
         if key is None:
             raise ValueError("No private key found for the provided public key.")
 
-        return perform_ecdh(key, public_key)
+        return compute_ecdh(key, public_key)
 
     def verify_protection(self, pki_message: PKIMessageTMP, shared_secret: Optional[bytes] = None) -> None:
         """Verify the protection of a revocation request."""

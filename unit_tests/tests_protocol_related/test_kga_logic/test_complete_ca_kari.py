@@ -6,7 +6,6 @@ import os
 import unittest
 
 from cryptography.hazmat.primitives.keywrap import aes_key_wrap
-from pyasn1.codec.der import encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5652, rfc9480, rfc9481
 from resources import utils, envdatautils
@@ -15,9 +14,9 @@ from resources.ca_kga_logic import (
 )
 from resources.certextractutils import get_field_from_certificate
 from resources.certutils import parse_certificate
-from resources.cryptoutils import compute_ansi_x9_63_kdf, perform_ecdh
+from resources.cryptoutils_bridge import derive_kari_kek
 from resources.envdatautils import (
-    prepare_ecc_cms_shared_info,
+    prepare_key_agreement_alg_id,
     prepare_key_agreement_recipient_info,
     perform_sender_ecdh_one_pass_mqv,
 )
@@ -69,18 +68,9 @@ class TestCAMessageWithEnvelopeDataKARI(unittest.TestCase):
         :param server_private_key: The server's private key for key agreement.
         :return: A RecipientInfo object containing KeyAgreeRecipientInfo.
         """
-        ecc_cms_info = encoder.encode(
-            prepare_ecc_cms_shared_info(
-                key_wrap_oid=rfc9481.id_aes256_wrap,
-                ukm=None,
-                supp_pub_info=256,
-            )
+        k = derive_kari_kek(
+            prepare_key_agreement_alg_id(key_agreement_oid, rfc9481.id_aes256_wrap), server_private_key, ee_pub_key
         )
-
-        shared_secret = perform_ecdh(server_private_key, ee_pub_key)
-        k = compute_ansi_x9_63_kdf(shared_secret, 32,
-                                   other_info=ecc_cms_info,
-                                   use_version_2=True)
         encrypted_key = aes_key_wrap(
             key_to_wrap=self.content_encryption_key,
             wrapping_key=k
@@ -116,7 +106,7 @@ class TestCAMessageWithEnvelopeDataKARI(unittest.TestCase):
 
         recip_info = self._prepare_kari(
             ee_pub_key=ee_pub_key,
-            key_agreement_oid=rfc9481.id_alg_ESDH,
+            key_agreement_oid=rfc9481.dhSinglePass_stdDH_sha256kdf_scheme,
             exchange_cert=self.cmp_prot_cert,
             server_private_key=self.kga_signing_key,
         )

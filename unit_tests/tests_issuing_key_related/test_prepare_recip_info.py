@@ -9,6 +9,7 @@ from pyasn1_alt_modules import rfc5652
 
 from resources.certbuildutils import generate_certificate, prepare_issuer_and_serial_number
 from resources.certutils import parse_certificate, load_public_key_from_cert
+from resources.exceptions import BadAlg
 from resources.envdatautils import prepare_recip_info
 from resources.keyutils import generate_key, load_private_key_from_file
 from resources.utils import load_and_decode_pem_file
@@ -84,9 +85,24 @@ class TestPrepareRecipInfo(unittest.TestCase):
             cert_recip=kem_cert,
             cek=self.cek,
             issuer_and_ser=self.issuer_and_ser,
-            kdf_name="pbkdf2",
+            kdf_name="hkdf",
         )
         self.assertIsInstance(recip_info, rfc5652.RecipientInfo)
+
+    def test_prepare_recip_info_kem_with_pbkdf2(self):
+        """
+        GIVEN a KEM public key and PBKDF2, which cannot take the context information of RFC 9629.
+        WHEN preparing the recipient info.
+        THEN a BadAlg exception should be raised.
+        """
+        mlkem_key = load_private_key_from_file("data/keys/private-key-ml-kem-768-seed.pem")
+        with self.assertRaises(BadAlg):
+            prepare_recip_info(
+                public_key_recip=mlkem_key.public_key(),
+                cek=self.cek,
+                issuer_and_ser=self.issuer_and_ser,
+                kdf_name="pbkdf2",
+            )
 
 
 if __name__ == "__main__":
