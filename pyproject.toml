@@ -20,7 +20,7 @@ dependencies = [
     # MACs, KDFs, key wrap and their AlgorithmIdentifiers, pinned to a reviewed commit (no release yet).
     # It installs the keyutils-py commit it is tested with, without the `pq` extra of that package:
     # liboqs comes only from this project's `pq` extra below.
-    "cryptoutils-py @ git+https://github.com/Guiliano99/cryptoutils-py.git@daef28547674698c70833e21c3d73facc918347e",
+    "cryptoutils-py @ git+https://github.com/Guiliano99/cryptoutils-py.git@d7a73944b142b04b777536e615e38c49a9179dfa",
     # relevant for the Mock-CA.
     "Flask==3.1.3",
     # relevant for the CMP client tests.

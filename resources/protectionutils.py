@@ -1863,7 +1863,8 @@ def get_cmp_protection_salt(  # noqa D417 undocumented-param
 
     Raises:
     ------
-        - `BadAlg`: If the salt is not of type `specified` for `PBMAC1`.
+        - `BadAlg`: If the parameters of `PBMAC1` are invalid.
+        - `SystemFailure`: If the salt is not of type `specified` for `PBMAC1`.
         - `NotImplementedError`: If the protection algorithm is neither `PBMAC1` nor `Password-Based-Mac`.
 
     Examples:

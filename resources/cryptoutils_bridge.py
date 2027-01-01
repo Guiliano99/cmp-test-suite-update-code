@@ -19,7 +19,7 @@ from pyasn1.type import univ
 from pyasn1_alt_modules import rfc8018, rfc9480
 
 from resources.asn1utils import try_decode_pyasn1
-from resources.exceptions import BadAlg, BadAsn1Data
+from resources.exceptions import BadAlg, BadAsn1Data, SystemFailure
 
 
 @contextmanager
@@ -29,6 +29,8 @@ def _suite_exceptions() -> Iterator[None]:
         yield
     except KeyUtilsBadAsn1Data as err:
         raise BadAsn1Data(str(err), overwrite=True) from err
+    except cu_exceptions.SystemFailure as err:
+        raise SystemFailure(str(err)) from err
     except cu_exceptions.KeyUtilsError as err:
         raise BadAlg(str(err)) from err
 
@@ -48,7 +50,7 @@ def compute_hash(alg_name: str, data: bytes) -> bytes:
     :raises ValueError: If the hash algorithm is not supported.
     """
     with _value_error():
-        return digestutils.compute_hash(alg_name, data)
+        return digestutils.compute_digest(alg_name, data)
 
 
 def hash_name_to_instance(alg_name: str) -> hashes.HashAlgorithm:
@@ -83,7 +85,7 @@ def get_hash_from_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> Optional[str]:
     :raises BadAsn1Data: If the parameters cannot be decoded.
     """
     with _suite_exceptions():
-        return digestutils.hash_name_from_alg_id(alg_id)
+        return digestutils.get_digest_name_from_alg_id(alg_id)
 
 
 def validate_hash_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> str:
@@ -92,7 +94,7 @@ def validate_hash_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> str:
     :raises BadAlg: If the algorithm is no hash or its parameters are invalid.
     """
     with _suite_exceptions():
-        return digestutils.validate_hash_alg_id(alg_id)
+        return digestutils.validate_digest_alg_id(alg_id)
 
 
 def prepare_pbkdf2_alg_id(
@@ -122,6 +124,7 @@ def compute_pbkdf2_from_parameter(parameters: Union[univ.Any, rfc8018.PBKDF2_par
 
     :raises BadAlg: If the parameters are invalid or the `prf` is no HMAC.
     :raises BadAsn1Data: If the parameters cannot be decoded.
+    :raises SystemFailure: If the salt is not `specified`.
     """
     if not isinstance(parameters, rfc8018.PBKDF2_params):
         parameters, rest = try_decode_pyasn1(parameters, rfc8018.PBKDF2_params())
@@ -134,7 +137,7 @@ def compute_pbkdf2_from_parameter(parameters: Union[univ.Any, rfc8018.PBKDF2_par
     alg_id["algorithm"] = rfc8018.id_PBKDF2
     alg_id["parameters"] = parameters
     with _suite_exceptions():
-        return mechanisms.kdf_derive(alg_id, key, int(parameters["keyLength"]))
+        return mechanisms.compute_kdf_with_alg_id(alg_id, key, int(parameters["keyLength"]))
 
 
 def compute_pbmac1(alg_id: rfc9480.AlgorithmIdentifier, password: bytes, data: bytes) -> bytes:
@@ -142,19 +145,21 @@ def compute_pbmac1(alg_id: rfc9480.AlgorithmIdentifier, password: bytes, data: b
 
     :raises BadAlg: If the parameters are invalid, the KDF is not PBKDF2 or the MAC is no HMAC.
     :raises BadAsn1Data: If the parameters cannot be decoded.
+    :raises SystemFailure: If the salt of PBKDF2 is not `specified`.
     """
     with _suite_exceptions():
-        return mechanisms.compute_mac(alg_id, password, data)
+        return mechanisms.compute_mac_with_alg_id(alg_id, password, data)
 
 
 def get_password_salt(alg_id: rfc9480.AlgorithmIdentifier) -> bytes:
     """Return the salt of PBMAC1, PasswordBasedMac or PBKDF2.
 
-    :raises BadAlg: If the parameters are invalid or the salt is not `specified`.
+    :raises BadAlg: If the parameters are invalid.
     :raises BadAsn1Data: If the parameters cannot be decoded.
+    :raises SystemFailure: If the salt is not `specified`.
     """
     with _suite_exceptions():
-        return mechanisms.password_salt(alg_id)
+        return mechanisms.get_password_salt(alg_id)
 
 
 def same_mac_alg(
@@ -166,4 +171,4 @@ def same_mac_alg(
     :raises BadAsn1Data: If the parameters cannot be decoded.
     """
     with _suite_exceptions():
-        return mechanisms.same_mac_alg(first, second, same_salt=same_salt, allow_null=allow_null)
+        return mechanisms.is_same_mac_alg(first, second, same_salt=same_salt, allow_null=allow_null)

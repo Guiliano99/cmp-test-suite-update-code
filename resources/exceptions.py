@@ -344,6 +344,16 @@ class NotAuthorized(CMPTestSuiteError):
     bit_num = 23
 
 
+class SystemFailure(CMPTestSuiteError):
+    """Raised when a structure is valid but uses an option that is not supported.
+
+    As an example, a PBKDF2 salt from `otherSource`, for which no RFC defines an algorithm.
+    """
+
+    failinfo = "systemFailure"
+    bit_num = 25
+
+
 class DuplicateCertReq(CMPTestSuiteError):
     """Raised when the certificate request was already sent."""
 
