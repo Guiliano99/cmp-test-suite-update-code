@@ -20,10 +20,9 @@ from typing import List, Optional, Union
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from pyasn1.codec.der import encoder
-from pyasn1.type import constraint, tag, univ
+from pyasn1.type import tag, univ
 from pyasn1.type.base import Asn1Item
 from pyasn1_alt_modules import (
-    rfc4210,
     rfc5480,
     rfc5990,
     rfc6664,
@@ -36,11 +35,9 @@ from robot.api.deco import keyword, not_keyword
 
 from pq_logic.keys.composite_sig import CompositeSigPrivateKey
 from resources import oid_mapping
-from resources.asn1_structures import KemBMParameterAsn1
 from resources.convertutils import str_to_bytes
 from resources.cryptoutils_bridge import (
     hash_name_to_instance,
-    prepare_mac_alg_id,
     prepare_pbkdf2_alg_id,
     prepare_sha_alg_id,
     sha_alg_name_to_oid,
@@ -52,7 +49,6 @@ from resources.oidutils import (
     KEY_WRAP_NAME_2_OID,
     RSASSA_PSS_OID_2_NAME,
     SYMMETRIC_ENCR_ALG_NAME_2_OID,
-    id_KemBasedMac,
 )
 from resources.typingutils import OptSecret, SignKey, Strint
 
@@ -286,143 +282,8 @@ def prepare_symmetric_encr_alg_id(
 
 
 ###############################
-# MAC AlgorithmIdentifier
-###############################
-
-
-@not_keyword
-def prepare_dh_based_mac_params(
-    hash_alg: str = "sha1", mac_alg: str = "hmac", nonce: Optional[Union[bytes, str]] = None
-) -> rfc4210.DHBMParameter:
-    """Prepare a Diffie-Hellman Based MAC (Message Authentication Code) parameter structure.
-
-    The structure uses a one-way hash function (OWF) used on the Diffie-Hellman (DH) shared secret to derive a key,
-    which is then used to compute the Message Authentication Code (MAC) with the specified MAC algorithm.
-
-    :param hash_alg: A string representation of the hash algorithm to be used for the
-                     one-way function (OWF). Defaults to "sha1".
-    :param mac_alg: A string representation of the MAC algorithm to be used for the MAC computation.
-    e.g., "hmac" or "aes-gmac256". Defaults to "hmac".
-    :param nonce: An optional nonce value used for AES-GMAC. It can either be: a string starting with '0x' for
-                    hexadecimal values, a UTF-8 string, or if not provided, a random 12-byte nonce is generated.
-    :return: A `rfc9480.DHBMParameter` object populated with the algorithm identifiers for the
-             specified hash and MAC algorithm.
-    """
-    param = rfc9480.DHBMParameter()
-    param["owf"] = prepare_sha_alg_id(hash_alg)
-    if mac_alg == "hmac":
-        param["mac"] = prepare_mac_alg_id("hmac", hash_alg=hash_alg)
-    elif mac_alg.startswith("hmac"):
-        param["mac"] = prepare_mac_alg_id("hmac", hash_alg=mac_alg.split("-")[1])
-    elif mac_alg.startswith("aes"):
-        param["mac"] = prepare_mac_alg_id(mac_alg, salt=str_to_bytes(nonce) if nonce else None)
-    elif mac_alg == "kmac":
-        param["mac"] = prepare_mac_alg_id("kmac", hash_alg="shake256")
-    elif mac_alg.startswith("kmac"):
-        param["mac"] = prepare_mac_alg_id("kmac", hash_alg=mac_alg.split("-")[1])
-    else:
-        raise ValueError(f"Unsupported MAC algorithm for DHBasedMAC: {mac_alg}")
-
-    return param
-
-
-@not_keyword
-def prepare_dh_based_mac_alg_id(
-    hash_alg: str = "sha1", mac_alg: str = "hmac", salt: Optional[Union[bytes, str]] = None
-) -> rfc9480.AlgorithmIdentifier:
-    """Prepare the `AlgorithmIdentifier` for DHBasedMac protection in a PKIMessage.
-
-    :param hash_alg: The name of the hash algorithm to be used for the one-way function (OWF). Defaults to "sha1".
-    :param mac_alg: The name of the MAC algorithm to be used for the MAC computation. Defaults to "hmac".
-    :param salt: Optional salt used for the AES-GMAC. Defaults to `None`.
-    :return:
-    """
-    prot_alg_id = rfc9480.AlgorithmIdentifier()
-    prot_alg_id["algorithm"] = rfc9480.id_DHBasedMac
-    prot_alg_id["parameters"] = prepare_dh_based_mac_params(hash_alg=hash_alg, mac_alg=mac_alg, nonce=salt)
-    return prot_alg_id
-
-
-###############################
 # KEM AlgorithmIdentifier
 ###############################
-
-
-def _prepare_kem_based_mac_params(
-    kem_context: Optional[Union[bytes, str]] = None,
-    kdf: str = "pbkdf2",
-    salt: Optional[bytes] = None,
-    iterations: int = 100000,
-    *,
-    length: int = 32,
-    hash_alg: str = "sha256",
-) -> KemBMParameterAsn1:
-    """Prepare a KemBMParameter (RFC 9810, Section 5.1.3.4).
-
-    Behavior per RFC 9810:
-    ---------------------
-    - kemContext is an OPTIONAL OCTET STRING for algorithm-specific context (ukm).
-    - Lines 2009–2033 define KemOtherInfo, which is constructed at computation time and used as KDF 'info'.
-
-    :param kem_context: Optional context information (e.g., UKM) for the KEM operation.
-    :param kdf: The key derivation function to use (e.g., "pbkdf2"). Defaults to "pbkdf2".
-    :param salt: The salt value for the PBKDF2 key derivation function.
-    :param iterations: The number of iterations for PBKDF2 key derivation. Defaults to 100,000.
-    :param length: The desired length of the derived key material (OKM) in bytes. Defaults to 32.
-    :param hash_alg: The hash algorithm to use for PBKDF2 key derivation. Defaults to "sha256".
-    :return: The populated `KemBMParameter` object.
-    """
-    param = KemBMParameterAsn1()
-
-    if kdf == "pbkdf2":
-        kdf_alg_id = prepare_pbkdf2_alg_id(
-            salt=salt or os.urandom(16), iterations=iterations, key_length=length, hash_alg=hash_alg
-        )
-    else:
-        kdf_alg_id = prepare_kdf_alg_id(kdf_name=f"{kdf}", hash_alg=hash_alg)
-
-    param["kdf"] = kdf_alg_id
-
-    if kem_context is not None:
-        kem_ctx_bytes = str_to_bytes(kem_context)
-        param["kemContext"] = univ.OctetString(kem_ctx_bytes).subtype(
-            explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
-        )
-
-    param["len"] = univ.Integer(length).subtype(subtypeSpec=constraint.ValueRangeConstraint(1, float("inf")))
-    param["mac"] = prepare_mac_alg_id("hmac", hash_alg=hash_alg)
-    return param
-
-
-@not_keyword
-def prepare_kem_based_mac_alg_id(
-    kem_context: Optional[Union[bytes, str]] = None,
-    salt: Optional[bytes] = None,
-    kdf: str = "pbkdf2",
-    iterations: int = 100000,
-    *,
-    length: int = 32,
-    hash_alg: str = "sha256",
-) -> rfc9480.AlgorithmIdentifier:
-    """Prepare AlgorithmIdentifier for id-KemBasedMac (RFC 9810, Section 5.1.3.4).
-
-    Behavior per RFC 9810: kemContext is OPTIONAL ukm bytes. The KDF 'info' is the DER-encoded KemOtherInfo composed
-    at computation time and MUST NOT be embedded here.
-
-    :param kem_context: Optional KEM context. Defaults to `None`.
-    :param salt: Optional salt for key derivation. Defaults to `None`.
-    :param iterations: Number of iterations for key derivation. Defaults to 100000.
-    :param length: Desired length of the derived key in bytes. Defaults to 32.
-    :param kdf: Key derivation function to use (e.g., "pbkdf2","kdf2", "kdf3"). Defaults to "pbkdf2".
-    :param hash_alg: Hash algorithm for key derivation (e.g., "sha256"). Defaults to "sha256".
-    :return: A populated `AlgorithmIdentifier` object for KEMBasedMac.
-    """
-    kem_alg_id = rfc9480.AlgorithmIdentifier()
-    kem_alg_id["algorithm"] = id_KemBasedMac
-    kem_alg_id["parameters"] = _prepare_kem_based_mac_params(
-        kem_context=kem_context, kdf=kdf, salt=salt, iterations=iterations, length=length, hash_alg=hash_alg
-    )
-    return kem_alg_id
 
 
 def _prepare_rsa_kem_alg_id(hash_kdf: str = "sha384", key_length: int = 384) -> rfc9480.AlgorithmIdentifier:

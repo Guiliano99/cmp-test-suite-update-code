@@ -37,6 +37,7 @@ from resources import (
 from resources.asn1_structures import ChallengeASN1, PKIMessageTMP
 from resources.convertutils import str_to_bytes
 from resources.cryptoutils import compute_aes_cbc, perform_ecdh
+from resources.cryptoutils_bridge import expand_basekey
 from resources.exceptions import BadAsn1Data, BadRequest, InvalidKeyCombination
 from resources.typingutils import ECDHPrivateKey, ECDHPublicKey, EnvDataPrivateKey, PrivateKey, Strint
 
@@ -675,11 +676,7 @@ def process_simple_challenge(
         if ca_pub_key is None:
             raise ValueError("The CA public key is required for ECDH key exchange.")
         ss = perform_ecdh(ee_key, ca_pub_key)
-        ss = protectionutils.dh_based_mac_derive_key(
-            basekey=ss,
-            desired_length=32,
-            owf="sha256",
-        )
+        ss = expand_basekey("sha256", ss, length=32)
         logging.debug("ECDH Challenge computed shared secret: %s", ss.hex())
     elif is_kem_private_key(ee_key):
         ss = ee_key.decaps(kemct)  # type: ignore

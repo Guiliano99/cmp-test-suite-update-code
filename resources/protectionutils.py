@@ -5,7 +5,6 @@
 """Utilities that generate and parse protection-related structures in PKIMessage."""
 
 import logging
-import math
 import os
 from typing import List, Optional, Tuple, Union
 
@@ -28,6 +27,7 @@ from pyasn1_alt_modules import (
     rfc8018,
     rfc9480,
     rfc9481,
+    rfc9810,
 )
 from robot.api.deco import keyword, not_keyword
 
@@ -41,7 +41,6 @@ from pq_logic.tmp_oids import (
     id_it_KemCiphertextInfo,
 )
 from resources import (
-    asn1utils,
     certbuildutils,
     certextractutils,
     certutils,
@@ -53,10 +52,8 @@ from resources import (
     utils,
 )
 from resources.asn1_structures import (
-    KemBMParameterAsn1,
     KemCiphertextInfoAsn1,
     KemCiphertextInfoValue,
-    KemOtherInfoAsn1,
     PKIMessagesTMP,
     PKIMessageTMP,
     ProtectedPartTMP,
@@ -70,13 +67,13 @@ from resources.convertutils import (
     subject_public_key_info_from_pubkey,
 )
 from resources.cryptoutils_bridge import (
-    compute_hash,
     compute_hkdf,
     compute_mac_with_alg_id,
     compute_pbkdf2_from_parameter,
     get_hash_from_alg_id,
     get_password_salt,
     hash_name_to_instance,
+    prepare_kem_based_mac_alg_id,
     prepare_mac_alg_id,
     same_mac_alg,
     validate_hash_alg_id,
@@ -99,13 +96,10 @@ from resources.oid_mapping import (
     may_return_oid_to_name,
 )
 from resources.oidutils import (
-    AES_GMAC_OID_2_NAME,
     ALL_KNOWN_OIDS_2_NAME,
     ECDSA_OID_2_NAME,
     HKDF_OID_2_NAME,
-    HMAC_OID_2_NAME,
     HMAC_SHA_OID_2_NAME,
-    KMAC_OID_2_NAME,
     LWCMP_MAC_OID_2_NAME,
     MSG_SIG_ALG,
     PQ_OID_2_NAME,
@@ -114,7 +108,6 @@ from resources.oidutils import (
     PQ_STATEFUL_HASH_SIG_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
-    SHA_OID_2_NAME,
     SYMMETRIC_PROT_ALGO,
     TRAD_SIG_OID_2_NAME,
     id_ce_altSignatureAlgorithm,
@@ -260,97 +253,6 @@ def _check_lwcmp_mac(alg_id: rfc9480.AlgorithmIdentifier) -> None:
 
 
 @not_keyword
-def dh_based_mac_derive_key(
-    basekey: bytes,
-    desired_length: int,
-    owf: str,
-) -> bytes:
-    """Derive a key for DHBasedMAC protection, if the key size is too short.
-
-    :param basekey: The base key, which is the MAC of the shared secret.
-    :param desired_length: The desired length of the derived key.
-    :param owf: The one-way function name, to use for key derivation.
-    :return: The derived key.
-    """
-    basekey_length_bytes = len(basekey)
-
-    derived_key = bytearray(basekey)
-
-    if desired_length <= basekey_length_bytes:
-        return bytes(derived_key[:desired_length])
-
-    rounds = math.ceil(desired_length / basekey_length_bytes)
-
-    for i in range(1, rounds):
-        next_input = f"{i}".encode("ascii") + basekey
-        tmp = compute_hash(alg_name=owf, data=next_input)
-        derived_key.extend(tmp)
-
-    return bytes(derived_key[:desired_length])
-
-
-def _get_aes_length(alg_name: str) -> int:
-    """Get the length of the AES key based on the algorithm name.
-
-    :param alg_name: The name of the AES-GMAC algorithm.
-    :return: The length of the AES key.
-    """
-    if "128" in alg_name:
-        return 16
-    if "192" in alg_name:
-        return 24
-    if "256" in alg_name:
-        return 32
-    raise ValueError(f"Unsupported AES-GMAC key length: {alg_name}")
-
-
-@not_keyword
-def compute_dh_based_mac_from_alg_id(
-    shared_secret: bytes, alg_id: rfc9480.AlgorithmIdentifier, data: bytes, ignore_parameters: bool = False
-) -> bytes:
-    """Compute the DHBasedMac message authentication code value.
-
-    :param shared_secret: The shared secret used for the key derivation.
-    :param alg_id: The `AlgorithmIdentifier` structure containing the DHBasedMac parameters.
-    :param data: The data to authenticate.
-    :param ignore_parameters: If True, do not check the parameters filed of the `alg_id` structure.
-    :return: The computed message authentication code value.
-    """
-    if not isinstance(alg_id["parameters"], rfc9480.DHBMParameter):
-        params, rest = decoder.decode(alg_id["parameters"], rfc9480.DHBMParameter())
-        if rest != b"":
-            raise BadAsn1Data("DHBMParameter")
-    else:
-        params = alg_id["parameters"]
-
-    owf_oid = params["owf"]
-    if owf_oid["parameters"].isValue and ignore_parameters:
-        raise BadDataFormat("The `owf` field must not have parameters.")
-
-    owf = SHA_OID_2_NAME[owf_oid["algorithm"]]
-    derived_key = compute_hash(alg_name=owf, data=shared_secret)
-
-    mac_alg_oid = params["mac"]["algorithm"]
-
-    if mac_alg_oid in HMAC_OID_2_NAME:
-        mac = compute_mac_with_alg_id(params["mac"], key=derived_key, data=data)
-    elif mac_alg_oid in AES_GMAC_OID_2_NAME:
-        length = _get_aes_length(AES_GMAC_OID_2_NAME[mac_alg_oid])
-        derived_key = dh_based_mac_derive_key(basekey=shared_secret, desired_length=length, owf=owf)
-        mac = compute_mac_with_alg_id(params["mac"], key=derived_key, data=data)
-
-    elif mac_alg_oid in KMAC_OID_2_NAME:
-        derived_key = dh_based_mac_derive_key(basekey=shared_secret, desired_length=32, owf=owf)
-        mac = compute_mac_with_alg_id(params["mac"], key=derived_key, data=data)
-    else:
-        raise BadAlg(f"Unsupported MAC algorithm for DHBasedMAC: {may_return_oid_to_name(mac_alg_oid)}")
-
-    logging.info("Derived Key: %s", derived_key.hex())
-    logging.info("Computed DHBasedMAC: %s", mac.hex())
-    return mac
-
-
-@not_keyword
 def compute_and_prepare_mac(
     key: bytes, data: bytes, mac_alg: str, **params
 ) -> Tuple[rfc9480.AlgorithmIdentifier, bytes]:
@@ -368,18 +270,18 @@ def compute_and_prepare_mac(
 
 
 @not_keyword
-def compute_mac_from_alg_id(key: bytes, alg_id: rfc9480.AlgorithmIdentifier, data: bytes) -> bytes:
+def compute_mac_from_alg_id(
+    key: bytes, alg_id: rfc9480.AlgorithmIdentifier, data: bytes, transaction_id: Optional[bytes] = None
+) -> bytes:
     """Compute the MAC value based on the provided `AlgorithmIdentifier` structure.
 
     :param key: The key to use for the MAC computation.
     :param alg_id: The `AlgorithmIdentifier` structure containing the MAC parameters.
     :param data: The data to authenticate.
+    :param transaction_id: The `transactionID` of the message, only for the KEM-based MAC.
     :return: The computed MAC value.
     """
-    if alg_id["algorithm"] == rfc9480.id_DHBasedMac:
-        return compute_dh_based_mac_from_alg_id(shared_secret=key, alg_id=alg_id, data=data)
-
-    mac = compute_mac_with_alg_id(alg_id, key=key, data=data)
+    mac = compute_mac_with_alg_id(alg_id, key=key, data=data, transaction_id=transaction_id)
     logging.info("Computed %s: %s", may_return_oid_to_name(alg_id["algorithm"]), mac.hex())
     return mac
 
@@ -561,6 +463,15 @@ def _prepare_mac_alg_id(protection: str, **params) -> rfc9480.AlgorithmIdentifie
     if protection_type == ProtectionAlgorithm.AES_GMAC:
         return prepare_mac_alg_id(protection, salt=salt)
 
+    if protection_type == ProtectionAlgorithm.DH:
+        mac_alg = params.get("mac_alg", "hmac")
+        return prepare_mac_alg_id(
+            "dh_based_mac",
+            hash_alg=params.get("hash_alg", "sha1"),
+            mac_alg=mac_alg,
+            salt=salt if mac_alg.startswith("aes") else None,
+        )
+
     raise ValueError(f"Given protection type is not supported: {protection}.")
 
 
@@ -574,7 +485,6 @@ def _prepare_prot_alg_id(
     :param **params: Additional parameters that may be required for specific protection types,
         such as 'iterations', 'salt', 'length' or 'hash_alg'.
     """
-    prot_alg_id = rfc5280.AlgorithmIdentifier()
     protection_type = ProtectionAlgorithm.get(protection)
 
     if protection_type == ProtectionAlgorithm.SIGNATURE:
@@ -587,12 +497,6 @@ def _prepare_prot_alg_id(
             hash_alg=params.get("hash_alg"),
             add_params_rand_val=params.get("add_params_rand_val", False),
         )
-    elif protection_type == ProtectionAlgorithm.DH:
-        prot_alg_id["algorithm"] = rfc9480.id_DHBasedMac
-        prot_alg_id["parameters"] = prepare_alg_ids.prepare_dh_based_mac_params(
-            hash_alg=params.get("hash_alg", "sha1"), mac_alg=params.get("mac_alg", "hmac"), nonce=params.get("salt")
-        )
-
     elif protection_type == ProtectionAlgorithm.RSASSA_PSS:
         prot_alg_id = prepare_alg_ids.prepare_rsa_pss_alg_id(params.get("hash_alg", "sha256"))
 
@@ -1747,57 +1651,6 @@ def compute_kdf_from_alg_id(kdf_alg_id: rfc9480.AlgorithmIdentifier, ss: bytes, 
     raise ValueError(f"Unsupported KDF algorithm: {kdf_alg_id['algorithm']}")
 
 
-@not_keyword
-def compute_kem_based_mac_from_alg_id(
-    data: bytes,
-    alg_id: rfc9480.AlgorithmIdentifier,
-    ss: bytes,
-    tx_id: bytes,
-) -> bytes:
-    """Compute a KEMBasedMac using the provided AlgorithmIdentifier.
-
-    Implements KEMBasedMac computation based on RFC 9810 Section 5.1.3.4.
-
-    :param data: The data to protect.
-    :param ss: The shared secret (ss) resulting from the KEM.
-    :param alg_id: The AlgorithmIdentifier carrying KemBMParameter.
-    :param tx_id: The transactionID of the message that conveyed `KemCiphertextInfo` (ct).
-    :return: The computed MAC value.
-    """
-    if not isinstance(alg_id["parameters"], KemBMParameterAsn1):
-        parameters, rest = asn1utils.try_decode_pyasn1(alg_id["parameters"], KemBMParameterAsn1())
-        if rest:
-            raise BadAsn1Data("KemBMParameter")
-    else:
-        parameters = alg_id["parameters"]
-
-    ukm_bytes = b"" if not parameters["kemContext"].isValue else parameters["kemContext"].asOctets()
-
-    kem_other_info = KemOtherInfoAsn1()
-    kem_other_info["staticString"].extend(["CMP-KEM"])
-    kem_other_info["transactionID"] = univ.OctetString(tx_id)
-    if ukm_bytes:
-        kem_other_info["kemContext"] = univ.OctetString(ukm_bytes).subtype(
-            implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
-        )
-
-    other_info_der = encoder.encode(kem_other_info)
-
-    kdf_alg_id = parameters["kdf"]
-    length = int(parameters["len"])
-
-    mac_key = compute_kdf_from_alg_id(kdf_alg_id=kdf_alg_id, ss=ss, length=length, ukm=other_info_der)
-
-    logging.info("KEMBasedMac MAC-key: %s", mac_key.hex())
-
-    mac_oid = parameters["mac"]["algorithm"]
-
-    if mac_oid in HMAC_OID_2_NAME or mac_oid in KMAC_OID_2_NAME:
-        return compute_mac_with_alg_id(parameters["mac"], key=mac_key, data=data)
-
-    raise ValueError(f"Unsupported MAC algorithm: {may_return_oid_to_name(mac_oid)}, for KEMBasedMac.")
-
-
 @keyword(name="Prepare KEMCiphertextInfo")
 def prepare_kem_ciphertextinfo(  # noqa: D417 Missing argument description in the docstring
     key: Union[KEMPublicKey, KEMPrivateKey],
@@ -1841,35 +1694,6 @@ def prepare_kem_ciphertextinfo(  # noqa: D417 Missing argument description in th
     return info_value
 
 
-@not_keyword
-def prepare_kem_other_info(
-    transaction_id: bytes, context: Optional[bytes] = None, static_string: Union[List[str], str] = "CMP-KEM"
-) -> KemOtherInfoAsn1:
-    """Prepare a `KemOtherInfo` structure.
-
-    Constructs the context information for the KEM operation, including the transaction ID and
-    optional static string.
-
-    :param transaction_id: The transaction ID to use.
-    :param context: Optional context information for the KEM operation.
-    :param static_string: Optional static string to use.
-    :return: The populated `KemOtherInfo` object.
-    """
-    other_info = KemOtherInfoAsn1()
-    other_info["transactionID"] = univ.OctetString(transaction_id)
-    if context is not None:
-        other_info["kemContext"] = univ.OctetString(context).subtype(
-            implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
-        )
-
-    if isinstance(static_string, str):
-        static_string = [static_string]
-
-    other_info["staticString"].extend(static_string)
-
-    return other_info
-
-
 def may_get_tx_id(request: PKIMessageTMP) -> bytes:
     """Return the PKIMessage header.transactionID for KEMBasedMAC operations (RFC 9810 Section 5.1.3.4)."""
     if request["header"]["transactionID"].isValue:
@@ -1885,7 +1709,7 @@ def protect_pkimessage_kem_based_mac(  # noqa: D417 Missing argument description
     peer_cert: Optional[rfc9480.CMPCertificate] = None,
     kem_ct_info: Optional[KemCiphertextInfoAsn1] = None,
     kdf: str = "kdf3",
-    kem_context: Optional[KemOtherInfoAsn1] = None,
+    kem_context: Optional[rfc9810.KemOtherInfo] = None,
     context: Optional[bytes] = None,
     hash_alg: str = "sha256",
     bad_message_check: bool = False,
@@ -1903,8 +1727,8 @@ def protect_pkimessage_kem_based_mac(  # noqa: D417 Missing argument description
         If provided, the `private_key` and `peer_cert` fields are ignored.)
         - `peer_cert`: The peer's certificate containing the public key. Defaults to `None`.
         - `kem_ct_info`: The KEM ciphertext information structure. Defaults to `None`.
-        - `kdf`: The key derivation function to use (e.g., "pbkdf2", "kdf2", "kdf3"). Defaults to "kdf3".
-        - `kem_context`: The `KemOtherInfoAsn1` structure for the KEM operation. Defaults to `None`.
+        - `kdf`: The key derivation function to use ("hkdf", "kdf2" or "kdf3"). Defaults to "kdf3".
+        - `kem_context`: The `KemOtherInfo` structure for the KEM operation. Defaults to `None`.
         - `context`: context information for the KEM operation. Defaults to `None`.
         - `hash_alg`: The hash algorithm to use for key derivation. Defaults to "sha256".
         - `bad_message_check`: Whether to manipulate the message protection value. Defaults to `True`.
@@ -1942,16 +1766,14 @@ def protect_pkimessage_kem_based_mac(  # noqa: D417 Missing argument description
         info_val = prepare_kem_ciphertextinfo(key=public_key, ct=kem_ct)
         pki_message["header"]["generalInfo"].append(info_val)
 
-    prot_alg_id = prepare_alg_ids.prepare_kem_based_mac_alg_id(
-        hash_alg=hash_alg, length=32, kem_context=context, kdf=kdf
-    )
+    prot_alg_id = prepare_kem_based_mac_alg_id(kem_context=context, kdf=kdf, length=32, hash_alg=hash_alg)
     pki_message["header"]["protectionAlg"] = prot_alg_id.subtype(
         explicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatConstructed, 1), cloneValueFlag=True
     )
 
     data = prepare_protected_part(pki_message)
     tx_id = may_get_tx_id(request=pki_message)
-    mac = compute_kem_based_mac_from_alg_id(data=data, alg_id=prot_alg_id, ss=shared_secret, tx_id=tx_id)
+    mac = compute_mac_from_alg_id(key=shared_secret, alg_id=prot_alg_id, data=data, transaction_id=tx_id)
 
     if bad_message_check:
         mac = utils.manipulate_first_byte(mac)
@@ -2024,8 +1846,7 @@ def verify_kem_based_mac_protection(
     data = prepare_protected_part(pki_message)
     alg_id = pki_message["header"]["protectionAlg"]
     header_tx_id = may_get_tx_id(pki_message)
-    computed_mac = compute_kem_based_mac_from_alg_id(data, alg_id, shared_secret, tx_id=header_tx_id)
-    logging.debug("Computed MAC: %s", computed_mac.hex())
+    computed_mac = compute_mac_from_alg_id(key=shared_secret, alg_id=alg_id, data=data, transaction_id=header_tx_id)
     logging.debug("Received MAC: %s", pki_message["protection"].asOctets().hex())
     if computed_mac != pki_message["protection"].asOctets():
         raise BadMessageCheck("The KEMBasedMac verification failed.")

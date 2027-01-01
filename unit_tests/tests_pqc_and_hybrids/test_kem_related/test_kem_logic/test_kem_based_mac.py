@@ -4,23 +4,26 @@
 import os
 import unittest
 
+from cryptoutils_py.macutils import prepare_kem_other_info
 from pq_logic.keys.kem_keys import MLKEMPrivateKey
 from pyasn1.codec.der import decoder, encoder
 from pyasn1_alt_modules import rfc9480
 from resources.certbuildutils import generate_certificate
 from resources.cmputils import build_ir_from_key, parse_pkimessage, add_general_info_values
 from resources.cryptoutils import compute_ansi_x9_63_kdf
-from resources.cryptoutils_bridge import compute_mac_with_alg_id, prepare_mac_alg_id
+from resources.cryptoutils_bridge import (
+    compute_mac_with_alg_id,
+    prepare_kem_based_mac_alg_id,
+    prepare_mac_alg_id,
+)
 from resources.exceptions import BadMessageCheck
 from resources.keyutils import load_private_key_from_file, generate_key
 from resources.protectionutils import (
-    compute_kem_based_mac_from_alg_id,
+    compute_mac_from_alg_id,
     prepare_kem_ciphertextinfo,
-    prepare_kem_other_info,
     protect_pkimessage_kem_based_mac,
     verify_kem_based_mac_protection,
 )
-from resources.prepare_alg_ids import prepare_kem_based_mac_alg_id
 
 
 class TestKEMBasedMac(unittest.TestCase):
@@ -52,7 +55,7 @@ class TestKEMBasedMac(unittest.TestCase):
         tx_id = b"12345678"
         alg_id = prepare_kem_based_mac_alg_id(kdf="kdf3", length=32, hash_alg="sha256")
         ss, _ = self.mlkem_key.public_key().encaps()
-        computed_mac = compute_kem_based_mac_from_alg_id(data=data, alg_id=alg_id, ss=ss, tx_id=tx_id)
+        computed_mac = compute_mac_from_alg_id(key=ss, alg_id=alg_id, data=data, transaction_id=tx_id)
         kem_other_info = prepare_kem_other_info(transaction_id=tx_id, static_string="CMP-KEM")
         der_kem_context = encoder.encode(kem_other_info)
         mac_key = compute_ansi_x9_63_kdf(ss, 32, der_kem_context, hash_alg="sha256", use_version_2=False)
@@ -70,7 +73,7 @@ class TestKEMBasedMac(unittest.TestCase):
         tx_id = b"ABCDEFGH"
         alg_id = prepare_kem_based_mac_alg_id(kdf="kdf3", length=32, hash_alg="sha256", kem_context=kem_context)
         ss, _ = self.mlkem_key.public_key().encaps()
-        computed_mac = compute_kem_based_mac_from_alg_id(data=data, alg_id=alg_id, ss=ss, tx_id=tx_id)
+        computed_mac = compute_mac_from_alg_id(key=ss, alg_id=alg_id, data=data, transaction_id=tx_id)
         kem_other_info = prepare_kem_other_info(transaction_id=tx_id, static_string="CMP-KEM", context=kem_context)
         der_kem_context = encoder.encode(kem_other_info)
         mac_key = compute_ansi_x9_63_kdf(ss, 32, der_kem_context, hash_alg="sha256", use_version_2=False)

@@ -66,6 +66,7 @@ from resources.convertutils import (
 )
 from resources.cryptoutils_bridge import (
     compute_hash,
+    expand_basekey,
     prepare_sha_alg_id,
     sha_alg_name_to_oid,
     validate_hash_alg_id,
@@ -215,7 +216,7 @@ def prepare_challenge(
         if not isinstance(ca_key, ECDHPrivateKey):
             raise ValueError("ECDH private key is required for ECDH public key challenge.")
         shared_secret = cryptoutils.perform_ecdh(ca_key, public_key)
-        shared_secret = protectionutils.dh_based_mac_derive_key(shared_secret, desired_length=32, owf="sha256")
+        shared_secret = expand_basekey("sha256", shared_secret, length=32)
 
     elif is_kem_public_key(public_key):
         public_key = convertutils.ensure_is_kem_pub_key(public_key)

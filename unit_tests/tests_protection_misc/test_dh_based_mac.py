@@ -9,11 +9,10 @@ from resources.cryptoutils_bridge import compute_mac_with_alg_id, prepare_mac_al
 from resources.exceptions import BadAlg
 from resources.keyutils import load_private_key_from_file
 from resources.protectionutils import (
-    compute_dh_based_mac_from_alg_id,
+    compute_mac_from_alg_id,
     protect_pkimessage,
     verify_pkimessage_protection,
 )
-from resources.prepare_alg_ids import prepare_dh_based_mac_alg_id
 
 
 class TestDHBasedMAC(unittest.TestCase):
@@ -32,8 +31,8 @@ class TestDHBasedMAC(unittest.TestCase):
         """
         # does not need extract logic.
         # to increase the key size.
-        alg_id = prepare_dh_based_mac_alg_id(hash_alg="sha1", mac_alg="hmac")
-        compute_dh_based_mac_from_alg_id(data=self.data, shared_secret=self.dhmac_ss, alg_id=alg_id)
+        alg_id = prepare_mac_alg_id("dh_based_mac", hash_alg="sha1", mac_alg="hmac")
+        compute_mac_from_alg_id(key=self.dhmac_ss, alg_id=alg_id, data=self.data)
 
     def test_compute_dh_based_mac_kmac(self):
         """
@@ -48,8 +47,8 @@ class TestDHBasedMAC(unittest.TestCase):
                 prepare_mac_alg_id("kmac", hash_alg="shake256"), key=too_short_key, data=self.data
             )
 
-        alg_id = prepare_dh_based_mac_alg_id(hash_alg="sha1", mac_alg="kmac")
-        compute_dh_based_mac_from_alg_id(data=self.data, shared_secret=self.dhmac_ss, alg_id=alg_id)
+        alg_id = prepare_mac_alg_id("dh_based_mac", hash_alg="sha256", mac_alg="kmac")
+        compute_mac_from_alg_id(key=self.dhmac_ss, alg_id=alg_id, data=self.data)
 
     def test_compute_dh_based_mac_gmac(self):
         """
@@ -57,8 +56,8 @@ class TestDHBasedMAC(unittest.TestCase):
         WHEN the DHBasedMAC is computed using AES-GMAC,
         THEN the basekey is extended and the DHBasedMAC is computed correctly.
         """
-        alg_id = prepare_dh_based_mac_alg_id(hash_alg="sha1", mac_alg="aes256_gmac")
-        compute_dh_based_mac_from_alg_id(data=self.data, shared_secret=self.dhmac_ss, alg_id=alg_id)
+        alg_id = prepare_mac_alg_id("dh_based_mac", hash_alg="sha1", mac_alg="aes256_gmac")
+        compute_mac_from_alg_id(key=self.dhmac_ss, alg_id=alg_id, data=self.data)
 
 
     def test_verify_pkimessage_dh_based_mac(self):

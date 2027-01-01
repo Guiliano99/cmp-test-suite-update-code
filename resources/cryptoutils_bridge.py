@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from typing import Iterator, Optional, Union
 
 from cryptography.hazmat.primitives import hashes
-from cryptoutils_py import alg_ids, digestutils, mechanisms, primitives
+from cryptoutils_py import alg_ids, digestutils, macutils, mechanisms, primitives
 from cryptoutils_py import exceptions as cu_exceptions
 from keyutils_py.exceptions import BadAsn1Data as KeyUtilsBadAsn1Data
 from keyutils_py.oids import hash_name_to_instance as _hash_name_to_instance
@@ -129,29 +129,57 @@ def compute_pbkdf2_from_parameter(parameters: Union[univ.Any, rfc8018.PBKDF2_par
         return mechanisms.compute_kdf_with_alg_id(alg_id, key, int(parameters["keyLength"]))
 
 
-def compute_mac_with_alg_id(alg_id: rfc9480.AlgorithmIdentifier, key: bytes, data: bytes) -> bytes:
-    """Compute the MAC value that the `AlgorithmIdentifier` names: HMAC, KMAC, AES-GMAC, PBMAC1 or PasswordBasedMac.
+def compute_mac_with_alg_id(
+    alg_id: rfc9480.AlgorithmIdentifier, key: bytes, data: bytes, transaction_id: Optional[bytes] = None
+) -> bytes:
+    """Compute the MAC value that the `AlgorithmIdentifier` names.
 
     :param alg_id: The `AlgorithmIdentifier` of the MAC, with its parameters.
-    :param key: The MAC key, or the password for PBMAC1 and PasswordBasedMac.
+    :param key: The MAC key, the password for PBMAC1 and PasswordBasedMac, or the shared secret for DHBasedMac and
+    the KEM-based MAC.
     :param data: The data to authenticate.
+    :param transaction_id: The `transactionID` of the PKIMessage, only for the KEM-based MAC.
     :raises BadAlg: If the algorithm is no MAC, or the parameters or the length of the key do not fit it.
     :raises BadAsn1Data: If the parameters cannot be decoded.
     :raises SystemFailure: If the salt of PBKDF2 is not `specified`.
     """
     with _suite_exceptions():
-        return mechanisms.compute_mac_with_alg_id(alg_id, key, data)
+        return mechanisms.compute_mac_with_alg_id(alg_id, key, data, transaction_id=transaction_id)
 
 
 def prepare_mac_alg_id(name: str, **options) -> rfc9480.AlgorithmIdentifier:
-    """Prepare the `AlgorithmIdentifier` of HMAC, KMAC, AES-GMAC, PBMAC1 or PasswordBasedMac.
+    """Prepare the `AlgorithmIdentifier` of HMAC, KMAC, AES-GMAC, PBMAC1, PasswordBasedMac or DHBasedMac.
 
     :param name: The name of the MAC, e.g., `hmac` or `aes256_gmac`.
-    :param options: `hash_alg`, `salt`, `iterations` and `length`, as the MAC takes them.
+    :param options: `hash_alg`, `salt`, `iterations`, `length` and `mac_alg`, as the MAC takes them.
     :raises ValueError: If the MAC or its hash algorithm is not supported.
     """
     with _value_error():
         return alg_ids.prepare_mac_alg_id(name, **options)
+
+
+def prepare_kem_based_mac_alg_id(
+    kem_context: Optional[bytes] = None, kdf: str = "kdf3", length: int = 32, hash_alg: str = "sha256"
+) -> rfc9480.AlgorithmIdentifier:
+    """Prepare the `AlgorithmIdentifier` of the KEM-based MAC (RFC 9810, Section 5.1.3.4), with HMAC.
+
+    :param kem_context: The `kemContext`. Defaults to `None`, which leaves it out.
+    :param kdf: The key derivation function: `hkdf`, `kdf2` or `kdf3`.
+    :param length: The length of the MAC key in bytes.
+    :param hash_alg: The hash algorithm of the key derivation function and the HMAC.
+    :raises ValueError: If the key derivation function or the hash algorithm is not supported.
+    """
+    with _value_error():
+        return alg_ids.prepare_kem_based_mac_alg_id(kem_context, kdf=kdf, length=length, hash_alg=hash_alg)
+
+
+def expand_basekey(owf: str, basekey: bytes, length: int) -> bytes:
+    """Cut or expand the key to the length, as RFC 9810, Section 5.1.3.1 does it for the base key.
+
+    :raises ValueError: If the one-way function is not supported.
+    """
+    with _value_error():
+        return macutils.expand_basekey(owf, basekey, length)
 
 
 def compute_hkdf(hash_alg: str, key_material: bytes, length: int, info: bytes = b"") -> bytes:
